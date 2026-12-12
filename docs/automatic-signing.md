@@ -127,6 +127,9 @@ before publication. Nodes need their own read access to the private package.
 
 ## Verify the result
 
+See [Use the signed installer](using-the-installer.md) for a public example,
+trust checks and commands for installation, upgrade and rollback.
+
 The public run summary shows the image reference and tag after remote digest
 verification. Use the digest reference in deployment tooling. CI verifies the
 UKI and systemd-boot signatures, embedded kernel and PCR public key. Without

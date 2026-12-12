@@ -16,6 +16,16 @@ while preserving volatile write-cache reporting. The block layer can then
 This may increase synchronous write latency. Keep barriers, flushes, cooling
 and thermal protection enabled. The build does not change drive firmware.
 
+## Use the signed installer
+
+The [public Secure Boot installer](https://github.com/denysvitali/talos-kc3000/pkgs/container/talos-kc3000%2Finstaller-secureboot)
+is available for amd64 without a registry login. It includes no system
+extensions. Your firmware must trust its signing certificate.
+
+[Follow the Talos installation and upgrade guide](docs/using-the-installer.md)
+for a verified image digest, compatibility checks, rollback and how to
+confirm `no_fua` on the drive. The `bootstrap-*` tag is an empty placeholder.
+
 ## Test and build
 
 Use a Linux amd64 host with Bash, Make, curl, jq, patch, Python 3 and a C compiler.
