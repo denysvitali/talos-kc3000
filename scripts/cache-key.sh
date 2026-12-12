@@ -14,6 +14,7 @@ inputs() {
             ;;
         initramfs)
             for pin in talos talos_commit talos_sha256 pkgs; do scripts/version "$pin"; done
+            sha256sum patches/talos/*.patch
             # Recompiling identical inputs can generate a new module signing key.
             sha256sum < "${work:?build directory}/kernel.sha256"
             ;;

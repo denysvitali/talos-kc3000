@@ -12,6 +12,9 @@ else
     commit=$("$version" talos_commit)
     "$here/fetch.sh" talos
     grep -Fx "PKGS ?= $("$version" pkgs)" talos/Makefile
+    # The workspace-wide download includes unrelated developer tools and
+    # currently requires a missing transitive dp-mocking archive.
+    patch -d talos --fuzz=0 -p1 < "$here/../patches/talos/initramfs-dependencies.patch"
     args=(--build-context "kc3000-kernel=$PWD/kernel")
     if [[ -n ${INITRAMFS_CACHE_REF:-} ]]; then
         args+=("--cache-from=type=registry,ref=$INITRAMFS_CACHE_REF")

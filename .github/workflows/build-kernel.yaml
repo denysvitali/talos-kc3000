@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - patches/**
+      - patches/*.patch
       - versions.yaml
       - scripts/build.sh
       - scripts/cache-key.sh

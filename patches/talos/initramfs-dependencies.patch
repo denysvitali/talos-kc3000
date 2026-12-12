@@ -1,0 +1,20 @@
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -294,5 +294,6 @@
+ COPY ./tools ./tools
+ WORKDIR /src
+-RUN --mount=type=cache,target=/.cache,id=talos/.cache go mod download
++# Prefetch only the helpers used by the amd64 initramfs and its SBOM.
++RUN --mount=type=cache,target=/.cache,id=talos/.cache go list -deps ./tools/sbom-builder ./tools/labeled-squashfs >/dev/null
+ RUN --mount=type=cache,target=/.cache,id=talos/.cache go mod verify
+ 
+@@ -433,7 +434,7 @@
+ COPY ./internal ./internal
+ COPY --link --from=embed / ./
+-RUN --mount=type=cache,target=/.cache,id=talos/.cache go list all >/dev/null
++RUN --mount=type=cache,target=/.cache,id=talos/.cache go list -deps ./internal/app/init ./internal/app/machined ./pkg/machinery/version >/dev/null
++RUN --mount=type=cache,target=/.cache,id=talos/.cache go mod verify
+ WORKDIR /src/pkg/machinery
+-RUN --mount=type=cache,target=/.cache,id=talos/.cache go list all >/dev/null
+ RUN --mount=type=cache,target=/.cache,id=talos/.cache go generate -v ./version
+ WORKDIR /src
