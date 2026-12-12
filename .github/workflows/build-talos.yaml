@@ -91,6 +91,9 @@ jobs:
     name: Sign and publish private Secure Boot installer
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SECUREBOOT_ENABLED == 'true'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     environment: secureboot
     timeout-minutes: 20
@@ -118,14 +121,8 @@ jobs:
       - name: Publish verified installer to private GHCR
         shell: bash
         env:
-          INSTALLER_PACKAGE: ${{ secrets.INSTALLER_PACKAGE }}
-          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-        run: |
-          scripts/publish-signed.sh "$RUNNER_TEMP/signed" >/dev/null 2>&1 || {
-            echo "::error::Private publication failed. Check package ownership, visibility, permissions and digest."
-            exit 1
-          }
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-signed.sh "$RUNNER_TEMP/signed"
       - name: Discard private outputs
         if: always()
         shell: bash

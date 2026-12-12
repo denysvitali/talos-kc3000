@@ -7,7 +7,7 @@ Pull requests, tags and manual builds cannot start the signing job.
 
 * By default, CI signs with temporary test keys, verifies both EFI signatures
   and discards the installer. Never enroll a test certificate.
-* When enabled, the `secureboot` job uses your UKI and PCR signing identities
+* When enabled, the job in the `secureboot` environment uses your UKI and PCR signing identities
   and publishes the verified installer privately. There is no approval step.
   Missing secrets or failed checks fail the job. There is no fallback to test keys.
 
@@ -29,35 +29,15 @@ tags choose **Selected branches and tags**, add a **branch** rule for exactly
 signing. These [GitHub environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 apply independently of the job condition. Use environment secrets only.
 
-### 2. Reserve a private GHCR destination
+Require approval for workflows from all external contributors in Settings →
+Actions → General. The pull request job requests only `contents: read`.
+Review workflow changes before approving runs. GitHub [warns that forks can
+gain access to a private package](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package)
+when a public repository has Actions access. Anyone who can pull the signed
+image can inspect its embedded certificates and extensions. For stricter
+isolation use [local signing](secure-boot.md).
 
-Use an independently managed personal GHCR package with a single-component
-name, for example `talos-secureboot`. Keep it **private** and unlinked to
-any repository. Do not grant this public repository Actions access to it.
-GitHub [warns that forks can gain access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
-The public release job has a separate destination.
-
-For a new package, log in to GHCR as the package owner on a trusted Docker
-host. Publish a harmless placeholder once and check visibility and access
-under Packages before enabling the workflow.
-
-```bash
-account=your-lowercase-github-login
-package=talos-secureboot
-docker login ghcr.io -u "$account"
-docker build -t "ghcr.io/$account/$package:bootstrap" - <<'DOCKERFILE'
-FROM scratch
-LABEL purpose="private package reservation"
-DOCKERFILE
-docker push "ghcr.io/$account/$package:bootstrap"
-```
-
-Use a dedicated publisher account where possible. The GHCR credential needs
-[package read and write permissions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
-and access to the authenticated user's package metadata. It needs no repository
-or delete permission. Keep the node's pull credentials separate.
-
-### 3. Set the secrets and enable once
+### 2. Set four environment secrets and enable once
 
 On your trusted signing workstation, use GitHub CLI with repository admin
 access. Review the destination and use the existing, backed-up matching
@@ -75,30 +55,41 @@ gh secret set UKI_SIGNING_KEY "${env_args[@]}" < "$keys/uki-signing-key.pem"
 gh secret set UKI_SIGNING_CERT "${env_args[@]}" < "$keys/uki-signing-cert.pem"
 gh secret set PCR_SIGNING_KEY "${env_args[@]}" < "$keys/pcr-signing-key.pem"
 gh secret set SYSTEM_EXTENSIONS "${env_args[@]}" < "$extensions"
-gh secret set REGISTRY_USERNAME "${env_args[@]}" --body "$account"
-gh secret set INSTALLER_PACKAGE "${env_args[@]}" --body "$package"
-gh secret set REGISTRY_PASSWORD "${env_args[@]}"   # enter the package token at the prompt
 gh variable set SECUREBOOT_ENABLED --repo "$repo" --body true
 ```
 
 The extension file contains one pullable image reference per line, each ending
 in `@sha256:` and its 64 lowercase hex digits. For a deliberately bare
 installer, set `SYSTEM_EXTENSIONS` to the literal `none` instead.
-Never commit a private lock list. The registry credential is used only by
-the publishing step, so the imager must be able to pull the extensions
-without it.
+Never commit a private lock list. The imager must be able to pull extensions
+without registry credentials.
 
 `SECUREBOOT_ENABLED` is a **repository variable**. The next successful push
 to main automatically signs and publishes. Set it to `false` before rotating
 credentials. This switch affects future runs only.
 
-## Find and verify the result
+## Private GHCR publication
 
-The public run summary contains a tag and digest. The private package name,
-certificate, extension list and signed installer stay out of public artifacts
-and summaries. The workflow checks package ownership and private visibility
-before pushing, then verifies the remote digest. Use the immutable reference
-`ghcr.io/<account>/<package>@sha256:<digest>` in your private deployment tooling.
+For a personal account, GitHub Actions supplies a short-lived
+[`GITHUB_TOKEN`](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+with `packages: write` in the signing job. The publisher uses the workflow
+actor for login and derives the destination from the repository name.
+No registry secrets, personal access token or manual bootstrap are required.
+
+The signed destination is `ghcr.io/<owner>/<repo>/installer-secureboot`.
+**Keep it private.** The public release workflow publishes the separate
+unsigned `installer` package. On first use CI pushes an empty bootstrap
+image, then checks GitHub's package metadata. It refuses to upload signed
+content unless the container package is private, matches the expected owner
+and name, and links to this repository. If GitHub denies the lookup, check
+the package's Actions access and repository link. Never change the visibility
+of a package containing signed builds to public.
+
+After verifying the remote digest the public run summary shows the image
+reference and tag. Certificates, extension lists and signed files stay out
+of public logs and artifacts. Use the digest reference in private deployment
+tooling. Nodes need their own read access to the private package. The workflow
+token expires and cannot be reused by Talos.
 
 Signing checks the UKI and systemd-boot signatures, embedded kernel and PCR
 public key. Without extensions it also compares the embedded initramfs.

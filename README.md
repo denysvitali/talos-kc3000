@@ -18,7 +18,7 @@ and thermal protection enabled. The build does not change drive firmware.
 
 ## Test and build
 
-Use a Linux amd64 host with Bash, Make, curl, patch, Python 3 and a C compiler.
+Use a Linux amd64 host with Bash, Make, curl, jq, patch, Python 3 and a C compiler.
 `make test` checks hashes, applies the patch to upstream driver files and
 compiles the matching and cache logic. No NVMe hardware is required.
 
@@ -39,7 +39,8 @@ Test on disposable hardware with a known-good recovery path before deployment.
 
 Pushes to main run a full build and a Secure Boot signing test. Configure
 [automatic signing](docs/automatic-signing.md) once to publish verified
-installers to a private GHCR package. Deployment stays manual.
+installers to a private GHCR package using the built-in GitHub Actions token.
+Deployment stays manual.
 
 See also [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
 

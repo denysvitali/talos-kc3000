@@ -58,7 +58,8 @@ The kernel package contains the kernel and modules. The imager overlays the
 amd64 assets on the pinned upstream imager. Use only its amd64 target.
 The installer is generated with the upstream installer base and no extensions.
 After first publication, make kernel, imager and installer public in package
-settings. The separate kernel-cache package can stay private.
+settings. The separate kernel-cache package can stay private. Keep
+the signed `installer-secureboot` package private.
 
 To verify a downloaded release from its asset directory, run
 
