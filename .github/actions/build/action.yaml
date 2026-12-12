@@ -26,31 +26,13 @@ runs:
           ${{ env.WORK }}/kernel
           ${{ env.WORK }}/kernel.sha256
 
-    # The first cold build consumed 43 GiB. Leave extra space for Talos.
-    - if: steps.kernel.outputs.cache-hit != 'true' && (steps.inputs.outputs.free_gib < 65 || (env.TARGET != 'kernel' && steps.inputs.outputs.free_gib < 85))
-      uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
+    - name: Start builder for kernel or release
+      if: steps.kernel.outputs.cache-hit != 'true' || env.TARGET == 'release'
+      uses: ./.github/actions/builder
       with:
-        large-packages: false
-        swap-storage: false
-
-    - if: steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel'
-      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      with:
-        cache-binary: false
-        buildkitd-flags: --debug=false
-        buildkitd-config-inline: |
-          [worker.oci]
-            max-parallelism = 2
-
-    - name: Prepare registry fallback and publishing
-      if: steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.token }}
-      run: |
-        echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        echo "CACHE_REF=ghcr.io/${GITHUB_REPOSITORY,,}/kernel-cache:amd64" >> "$GITHUB_ENV"
-        echo "WRITE_CACHE=${{ github.ref == 'refs/heads/main' }}" >> "$GITHUB_ENV"
+        token: ${{ inputs.token }}
+        cold-kernel: ${{ steps.kernel.outputs.cache-hit != 'true' }}
+        free-gib: ${{ steps.inputs.outputs.free_gib }}
 
     - name: Build or verify kernel
       id: package
@@ -60,6 +42,7 @@ runs:
       run: |
         scripts/kernel.sh "$WORK" "$MODE"
         echo "Kernel stage — $MODE" >> "$GITHUB_STEP_SUMMARY"
+        (cd "$WORK/assets" && cat SHA256SUMS)
         if [[ $TARGET != kernel ]]; then
           key=$(scripts/cache-key.sh initramfs "$WORK")
           echo "key=$key" >> "$GITHUB_OUTPUT"
@@ -83,6 +66,12 @@ runs:
         path: |
           ${{ env.WORK }}/assets/initramfs.xz
           ${{ env.WORK }}/assets/SHA256SUMS
+
+    - name: Start builder for Talos only
+      if: env.TARGET == 'talos' && steps.kernel.outputs.cache-hit == 'true' && steps.initramfs.outputs.cache-hit != 'true'
+      uses: ./.github/actions/builder
+      with:
+        token: ${{ inputs.token }}
 
     - name: Build or verify initramfs
       if: env.TARGET != 'kernel'
@@ -115,7 +104,7 @@ runs:
           ${{ env.WORK }}/assets/initramfs.xz
           ${{ env.WORK }}/assets/SHA256SUMS
 
-    - if: always() && (steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel')
+    - if: always() && env.CACHE_REF != ''
       shell: bash
       continue-on-error: true
       run: df -h "$RUNNER_TEMP" && free -h && docker buildx du | tail -5

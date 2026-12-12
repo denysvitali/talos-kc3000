@@ -1,0 +1,39 @@
+name: Prepare BuildKit
+description: Set up the container builder only on misses or when publishing
+inputs:
+  token:
+    description: Token for GHCR
+    required: true
+  cold-kernel:
+    description: Kernel output needs to be built
+    default: 'false'
+  free-gib:
+    description: Available space before building the kernel
+    required: false
+runs:
+  using: composite
+  steps:
+    # The first cold build consumed 43 GiB. Leave extra space for Talos.
+    - if: inputs.cold-kernel == 'true' && (inputs.free-gib < 65 || (env.TARGET != 'kernel' && inputs.free-gib < 85))
+      uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
+      with:
+        large-packages: false
+        swap-storage: false
+
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      with:
+        cache-binary: false
+        buildkitd-flags: --debug=false
+        buildkitd-config-inline: |
+          [worker.oci]
+            max-parallelism = 2
+
+    - name: Prepare registry fallback and publishing
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        echo "INITRAMFS_CACHE_REF=ghcr.io/${GITHUB_REPOSITORY,,}/kernel-cache:initramfs-amd64" >> "$GITHUB_ENV"
+        echo "CACHE_REF=ghcr.io/${GITHUB_REPOSITORY,,}/kernel-cache:amd64" >> "$GITHUB_ENV"
+        echo "WRITE_CACHE=${{ github.ref == 'refs/heads/main' }}" >> "$GITHUB_ENV"
