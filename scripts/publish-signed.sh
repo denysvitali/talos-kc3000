@@ -11,37 +11,15 @@ dir=${1:?signed installer directory}
 [[ ${GITHUB_RUN_ID:?} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:?} =~ ^[0-9]+$ ]]
 repo=${GITHUB_REPOSITORY,,}
 image="ghcr.io/$repo/installer-secureboot"
-check=$(dirname "$0")/ghcr-package.sh
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
 trap 'rm -rf -- "$registry"' EXIT
 export DOCKER_CONFIG="$registry"
 (cd "$dir" && sha256sum --check --status SHA256SUMS)
+"$(dirname "$0")/ghcr-package.sh" check
 printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
 
-status=$("$check" installer-secureboot)
-if [[ $status == "HTTP 404" ]]; then
-    # GHCR assigns visibility on first push. Send only a harmless scratch
-    # image until GitHub confirms the package identity and visibility.
-    echo 'Reserving the Secure Boot package with an empty image'
-    probe="$image:bootstrap-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-    docker build --quiet -t "$probe" - <<DOCKERFILE
-FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY"
-DOCKERFILE
-    docker push "$probe" >/dev/null
-    for delay in 1 2 4 8; do
-        sleep "$delay"
-        status=$("$check" installer-secureboot)
-        [[ $status == "HTTP 404" ]] || break
-    done
-fi
 unset GH_TOKEN
-if [[ $status != verified ]]; then
-    echo "::error::GHCR package check failed ($status). Signed upload blocked."
-    exit 1
-fi
-echo 'Verified private GHCR package and repository link'
 auth="$registry/config.json"
 if ! skopeo copy --authfile "$auth" --digestfile "$registry/digest" \
     "docker-archive:$dir/installer-amd64-secureboot.tar" "docker://$image:$tag" >/dev/null 2>&1; then

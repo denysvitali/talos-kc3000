@@ -57,7 +57,10 @@ SH
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/sleep"
 chmod +x "$tmp/bin/"*
 (cd "$tmp/out" && echo fixture > installer-amd64-secureboot.tar && sha256sum installer-amd64-secureboot.tar > SHA256SUMS)
-publish() { scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; }
+publish() {
+    scripts/ghcr-package.sh reserve >"$tmp/log" 2>&1 &&
+        scripts/publish-signed.sh "$tmp/out" >>"$tmp/log" 2>&1
+}
 reject() {
     if publish; then echo 'Invalid package accepted' >&2; exit 1; fi
     test ! -e "$tmp/pushed"
@@ -71,6 +74,8 @@ for invalid in '{"visibility":null}' '{"visibility":"public"}' '{"repository":{"
 done
 RESPONSE=$valid
 STATUS=403 reject
+if STATUS=404 scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; then exit 1; fi
+test ! -e "$tmp/pushed"
 test ! -e "$tmp/reserved"
 STATUS=404 AFTER_PUSH=404 reject
 test -e "$tmp/reserved"

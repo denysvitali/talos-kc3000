@@ -78,8 +78,11 @@ No registry secrets, personal access token or manual bootstrap are required.
 
 The signed destination is `ghcr.io/<owner>/<repo>/installer-secureboot`.
 **Keep it private.** The public release workflow publishes the separate
-unsigned `installer` package. On first use CI pushes an empty bootstrap
-image, then checks GitHub's package metadata. It refuses to upload signed
+unsigned `installer` package. During initial setup on a protected main branch
+in a non-fork repository, CI reserves the package with an empty bootstrap
+image even before signing is enabled. Set `SECUREBOOT_ENABLED=false` to
+skip reservation and production signing. Once enabled, CI checks the
+package before signing and again immediately before upload. It refuses to upload signed
 content unless the container package is private, matches the expected owner
 and name, and links to this repository. If GitHub denies the lookup, check
 the package's Actions access and repository link. Never change the visibility
