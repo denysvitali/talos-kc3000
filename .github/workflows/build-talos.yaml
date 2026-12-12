@@ -59,28 +59,38 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  test-signing:
-    name: Test signing with disposable keys (no publication)
+  sign:
+    name: Verify Secure Boot installer
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SECUREBOOT_ENABLED != 'true'
+    # Environment variables are available in runner steps, after this job starts.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    environment: secureboot
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Resolve signing mode inside the secureboot environment
+        id: config
+        env:
+          SECUREBOOT_ENABLED: ${{ vars.SECUREBOOT_ENABLED }}
+          SECUREBOOT_VISIBILITY: ${{ vars.SECUREBOOT_VISIBILITY }}
+          HAS_EXTENSION_SETTING: ${{ vars.SECUREBOOT_ENABLED == 'true' && vars.SECUREBOOT_VISIBILITY == '' && secrets.SYSTEM_EXTENSIONS != '' }}
+        run: |
+          mode=$(scripts/signing-mode.sh)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "INSTALLER_VISIBILITY=$mode" >> "$GITHUB_ENV"
+          echo "Secure Boot mode: $mode" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/prepare-signing
         with:
           artifact-id: ${{ needs.build.outputs.artifact-id }}
           manifest-sha256: ${{ needs.build.outputs.manifest-sha256 }}
-      - name: Record signing configuration
-        env:
-          SWITCH_UNSET: ${{ vars.SECUREBOOT_ENABLED == '' }}
-        run: |
-          switch=disabled
-          if [[ $SWITCH_UNSET == true ]]; then switch=unset; fi
-          echo "Production signing skipped. The SECUREBOOT_ENABLED repository variable is $switch." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sign and verify a disposable installer
+        if: steps.config.outputs.mode == 'test'
         shell: bash
         run: |
           tmp=$(mktemp -d "$RUNNER_TEMP/test.XXXXXXXX")
@@ -93,46 +103,40 @@ jobs:
             scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$tmp/signed"
           skopeo copy "docker-archive:$tmp/signed/installer-amd64-secureboot.tar" "dir:$tmp/check"
           echo "Disposable signing test passed. No production signing or publication." >> "$GITHUB_STEP_SUMMARY"
-
-  sign:
-    name: Sign and publish Secure Boot installer
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SECUREBOOT_ENABLED == 'true'
-    permissions:
-      contents: read
-      packages: write
-    runs-on: ubuntu-24.04
-    environment: secureboot
-    env:
-      INSTALLER_VISIBILITY: ${{ vars.SECUREBOOT_VISIBILITY || 'private' }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/prepare-signing
-        with:
-          artifact-id: ${{ needs.build.outputs.artifact-id }}
-          manifest-sha256: ${{ needs.build.outputs.manifest-sha256 }}
       - name: Check GHCR destination before using signing keys
+        if: steps.config.outputs.mode == 'private' || steps.config.outputs.mode == 'public'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ghcr-package.sh check
-      - name: Sign and verify installer
+      - name: Sign and verify installer with environment keys
+        if: steps.config.outputs.mode == 'verify' || steps.config.outputs.mode == 'private' || steps.config.outputs.mode == 'public'
         shell: bash
         env:
           UKI_SIGNING_KEY: ${{ secrets.UKI_SIGNING_KEY }}
           UKI_SIGNING_CERT: ${{ secrets.UKI_SIGNING_CERT }}
           PCR_SIGNING_KEY: ${{ secrets.PCR_SIGNING_KEY }}
-          # Public builds always use the original, unextended initramfs.
-          SYSTEM_EXTENSIONS: ${{ env.INSTALLER_VISIBILITY == 'public' && 'none' || secrets.SYSTEM_EXTENSIONS }}
+          # Only private builds can use the extension secret.
+          SYSTEM_EXTENSIONS: ${{ steps.config.outputs.mode != 'private' && 'none' || secrets.SYSTEM_EXTENSIONS }}
         run: |
+          for key in UKI_SIGNING_KEY UKI_SIGNING_CERT PCR_SIGNING_KEY SYSTEM_EXTENSIONS; do
+            if [[ -z ${!key} ]]; then
+              echo "::error::Missing $key in the secureboot environment."
+              exit 1
+            fi
+          done
           # Imager and sbverify output can contain certificates and extension names.
           scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$RUNNER_TEMP/signed" >/dev/null 2>&1 || {
             echo "::error::Signing or verification failed. Check the PEM files and extension pins."
             exit 1
           }
+          echo "Verified both EFI signatures and the embedded kernel and PCR public key." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify installer archive without publishing
+        if: steps.config.outputs.mode == 'verify'
+        run: |
+          skopeo copy "docker-archive:$RUNNER_TEMP/signed/installer-amd64-secureboot.tar" "dir:$RUNNER_TEMP/signed/check" >/dev/null 2>&1
+          echo "Signing with environment keys passed. To publish, set SECUREBOOT_VISIBILITY to public or private." | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish verified installer to GHCR
+        if: steps.config.outputs.mode == 'private' || steps.config.outputs.mode == 'public'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -2,6 +2,20 @@
 # Check both publication paths without contacting GHCR or using signing credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode() {
+    SECUREBOOT_ENABLED="$1" SECUREBOOT_VISIBILITY="$2" HAS_EXTENSION_SETTING="$3" \
+        scripts/signing-mode.sh
+}
+[[ $(mode '' '' false) == test ]]
+[[ $(mode false public true) == test ]]
+[[ $(mode true '' false) == verify ]]
+[[ $(mode true '' true) == private ]]
+[[ $(mode true private true) == private ]]
+[[ $(mode true public true) == public ]]
+[[ $(mode true public false) == public ]]
+if mode true unknown false 2>/dev/null || mode invalid public false 2>/dev/null; then exit 1; fi
+if INSTALLER_VISIBILITY=verify GITHUB_REPOSITORY=Example/Test scripts/ghcr-package.sh image 2>/dev/null; then exit 1; fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/out"
@@ -101,6 +115,7 @@ RESPONSE=$(jq -c '.repository = null' <<<"$public") reject
 RESPONSE=$(jq -c '.repository.id = 7' <<<"$public") reject
 STATUS=403 reject
 INSTALLER_VISIBILITY=unknown reject
+INSTALLER_VISIBILITY=verify reject
 if UKI_SIGNING_KEY=test UKI_SIGNING_CERT=test PCR_SIGNING_KEY=test SYSTEM_EXTENSIONS=custom \
     scripts/ci-sign.sh "$tmp" "$tmp/unused" >"$tmp/log" 2>&1; then exit 1; fi
 grep -Fq 'Refusing to include private extensions' "$tmp/log"

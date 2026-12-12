@@ -13,9 +13,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 : "${PCR_SIGNING_KEY:?missing PCR signing key}"
 : "${SYSTEM_EXTENSIONS:?set to a digest lock list or none}"
 case ${INSTALLER_VISIBILITY:-private} in
-    public)
+    public|verify)
         if [[ $SYSTEM_EXTENSIONS != none ]]; then
-            echo 'Refusing to include private extensions in the public installer' >&2
+            echo 'Refusing to include private extensions outside a private build' >&2
             exit 1
         fi ;;
     private) ;;

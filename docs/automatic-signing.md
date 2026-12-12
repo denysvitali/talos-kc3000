@@ -8,14 +8,22 @@ No job deploys an installer, changes firmware or reboots a node.
 
 ## Choose the installer
 
-These are repository variables under Settings → Secrets and variables →
-Actions → Variables. Existing private setups keep their original behavior.
+Under Settings → Environments → `secureboot` → Environment variables, set
+the two configuration values below. Repository variables are also supported.
+Use one location for each name. The workflow reads these values in a step
+after GitHub [loads the environment](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#vars-context).
+The signing keys and certificate belong under Environment secrets.
 
 | `SECUREBOOT_ENABLED` | `SECUREBOOT_VISIBILITY` | Result on a successful push to main |
 | --- | --- | --- |
 | Unset or `false` | Any | Sign with disposable keys, verify and discard |
 | `true` | `public` | Publish a generic installer to `ghcr.io/<owner>/<repo>/installer-secureboot` |
-| `true` | Unset or `private` | Publish to the existing `ghcr.io/<owner>/<repo>/installer-private` package |
+| `true` | `private` | Publish to the existing `ghcr.io/<owner>/<repo>/installer-private` package |
+| `true` | Unset | Sign and verify with the configured keys, then discard if no extension setting exists |
+
+For compatibility, an existing `SYSTEM_EXTENSIONS` secret (including `none`)
+selects private publication when visibility is unset. Only an explicit
+`public` setting permits public publication.
 
 **A public image exposes the signing certificate, its identity fields, the
 PCR public key and signatures.** Anyone can download the image and verify
@@ -66,7 +74,7 @@ gh secret set PCR_SIGNING_KEY "${env_args[@]}" < "$keys/pcr-signing-key.pem"
 
 Both options use the workflow's short-lived `GITHUB_TOKEN` with
 `packages: write`. You do not need registry credentials in Actions.
-The next successful push to `main` signs and publishes automatically.
+After you select a destination, each successful push to `main` signs and publishes automatically.
 Set `SECUREBOOT_ENABLED=false` before changing keys or switching destinations.
 Changes affect future runs only. Missing inputs or failed checks stop the job.
 
@@ -77,8 +85,8 @@ The public repository's workflow can [create a public package using its built-in
 
 ```bash
 repo=denysvitali/talos-kc3000
-gh variable set SECUREBOOT_VISIBILITY --repo "$repo" --body public
-gh variable set SECUREBOOT_ENABLED --repo "$repo" --body true
+gh variable set SECUREBOOT_VISIBILITY --repo "$repo" --env secureboot --body public
+gh variable set SECUREBOOT_ENABLED --repo "$repo" --env secureboot --body true
 ```
 
 CI verifies that an anonymous pull resolves to the published digest.
@@ -110,8 +118,8 @@ pull extensions without credentials.
 ```bash
 repo=denysvitali/talos-kc3000
 gh secret set SYSTEM_EXTENSIONS --repo "$repo" --env secureboot < /encrypted/extensions.lock
-gh variable set SECUREBOOT_VISIBILITY --repo "$repo" --body private
-gh variable set SECUREBOOT_ENABLED --repo "$repo" --body true
+gh variable set SECUREBOOT_VISIBILITY --repo "$repo" --env secureboot --body private
+gh variable set SECUREBOOT_ENABLED --repo "$repo" --env secureboot --body true
 ```
 
 CI checks private package ownership and visibility before signing and again
