@@ -1,0 +1,43 @@
+name: Build unsigned amd64 assets
+description: Prepare a disposable hosted runner and build the kernel or Talos
+inputs:
+  token:
+    description: Token for the GHCR build cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
+      with:
+        large-packages: false
+        swap-storage: false
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      with:
+        cache-binary: false
+        buildkitd-flags: --debug=false
+        buildkitd-config-inline: |
+          [worker.oci]
+            max-parallelism = 2
+    - name: Prepare runner
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends zstd cpio squashfs-tools skopeo
+        echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        echo "CACHE_REF=ghcr.io/${GITHUB_REPOSITORY,,}/kernel-cache:amd64" >> "$GITHUB_ENV"
+        df -h "$RUNNER_TEMP"
+        free -h
+    - name: Build unsigned assets
+      shell: bash
+      env:
+        WRITE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      run: |
+        scripts/build.sh "$WORK" "$TARGET"
+        cd "$WORK/assets"
+        sha256sum --check SHA256SUMS
+    - if: always()
+      shell: bash
+      continue-on-error: true
+      run: df -h "$RUNNER_TEMP" && free -h && docker buildx du

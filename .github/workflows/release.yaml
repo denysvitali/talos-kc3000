@@ -1,0 +1,43 @@
+name: Release
+on:
+  push:
+    tags: ['v*-kc3000.*']
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      TARGET: release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          echo "WORK=$RUNNER_TEMP/kc3000" >> "$GITHUB_ENV"
+          test "$GITHUB_REF_TYPE" = tag
+          [[ $GITHUB_REF_NAME == "$(scripts/version talos)"-kc3000.* ]]
+          [[ $GITHUB_REF_NAME =~ -kc3000\.[0-9]+$ ]]
+      - run: make test
+      - uses: ./.github/actions/build
+        with:
+          token: ${{ github.token }}
+      - run: scripts/publish.sh "$WORK"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.TARGET }}-amd64-${{ github.sha }}
+          path: ${{ env.WORK }}/assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: ${{ env.WORK }}/assets/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --generate-notes "$WORK"/assets/*
