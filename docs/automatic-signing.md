@@ -7,8 +7,8 @@ Pull requests, tags and manual builds cannot start the signing job.
 
 * By default, CI signs with temporary test keys, verifies both EFI signatures
   and discards the installer. Never enroll a test certificate.
-* When enabled, the job in the `secureboot` environment uses your UKI and PCR signing identities
-  and publishes the verified installer privately. There is no approval step.
+* When enabled, the signing job uses the UKI and PCR identities in the
+  `secureboot` environment and publishes the verified installer privately. There is no approval step.
   Missing secrets or failed checks fail the job. There is no fallback to test keys.
 
 No job deploys an installer, changes firmware or reboots a node.
@@ -37,7 +37,33 @@ when a public repository has Actions access. Anyone who can pull the signed
 image can inspect its embedded certificates and extensions. For stricter
 isolation use [local signing](secure-boot.md).
 
-### 2. Set four environment secrets and enable once
+### 2. Give the workflow access to a private package
+
+The public repository's `GITHUB_TOKEN` can update an existing private GHCR
+package with write access. A package *created* with that token
+[inherits the workflow repository's visibility](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows).
+CI therefore refuses to create a missing package. No registry secrets or
+personal access token are needed in GitHub Actions.
+
+For a personal account, reserve `ghcr.io/<owner>/<repo>/installer-private`
+once **outside Actions**, using the owner's Docker login. If Docker is
+already authenticated to GHCR, skip the login command. Otherwise use a
+[personal GHCR credential with package write access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+at the Docker prompt. The helper pushes only an empty scratch image.
+
+```bash
+docker login ghcr.io -u denysvitali
+scripts/ghcr-package.sh bootstrap denysvitali/talos-kc3000
+```
+
+Open the package link printed by the helper. Confirm **Private** visibility.
+Under **Package settings → Manage Actions access**, add this repository and
+select **Write**. Leave the package independent of the public repository's
+source permissions. [Actions access and source linking are separate settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
+Keep the package private, including after the first signed push. The public
+release workflow uses a separate unsigned `installer` package.
+
+### 3. Set four environment secrets and enable once
 
 On your trusted signing workstation, use GitHub CLI with repository admin
 access. Review the destination and use the existing, backed-up matching
@@ -70,23 +96,10 @@ credentials. This switch affects future runs only.
 
 ## Private GHCR publication
 
-For a personal account, GitHub Actions supplies a short-lived
-[`GITHUB_TOKEN`](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
-with `packages: write` in the signing job. The publisher uses the workflow
-actor for login and derives the destination from the repository name.
-No registry secrets, personal access token or manual bootstrap are required.
-
-The signed destination is `ghcr.io/<owner>/<repo>/installer-secureboot`.
-**Keep it private.** The public release workflow publishes the separate
-unsigned `installer` package. During initial setup on a protected main branch
-in a non-fork repository, CI reserves the package with an empty bootstrap
-image even before signing is enabled. Set `SECUREBOOT_ENABLED=false` to
-skip reservation and production signing. Once enabled, CI checks the
-package before signing and again immediately before upload. It refuses to upload signed
-content unless the container package is private, matches the expected owner
-and name, and links to this repository. If GitHub denies the lookup, check
-the package's Actions access and repository link. Never change the visibility
-of a package containing signed builds to public.
+The signing job receives a short-lived `GITHUB_TOKEN` with `packages: write`.
+It checks the package before signing and again before uploading. It rejects
+missing or inaccessible metadata, non-private visibility, an unexpected
+owner or package name and links to a different repository.
 
 After verifying the remote digest the public run summary shows the image
 reference and tag. Certificates, extension lists and signed files stay out

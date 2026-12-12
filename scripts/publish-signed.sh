@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# Only the main signing job publishes to this private, repo-linked package.
+# Only the main signing job publishes to this private package.
 set -euo pipefail
 umask 077
 dir=${1:?signed installer directory}
 : "${GH_TOKEN:?missing Actions token}"
 : "${GITHUB_ACTOR:?missing Actions actor}"
-[[ ${GITHUB_REPOSITORY:?} =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]
-[[ ${GITHUB_REPOSITORY_ID:?} =~ ^[0-9]+$ ]]
 [[ ${GITHUB_SHA:?} =~ ^[0-9a-f]{40}$ ]]
 [[ ${GITHUB_RUN_ID:?} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:?} =~ ^[0-9]+$ ]]
-repo=${GITHUB_REPOSITORY,,}
-image="ghcr.io/$repo/installer-secureboot"
+package=$(dirname "$0")/ghcr-package.sh
+image=$("$package" image)
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
 trap 'rm -rf -- "$registry"' EXIT
 export DOCKER_CONFIG="$registry"
 (cd "$dir" && sha256sum --check --status SHA256SUMS)
-"$(dirname "$0")/ghcr-package.sh" check
+"$package" check
 printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
 
 unset GH_TOKEN

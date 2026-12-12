@@ -13,15 +13,11 @@ DIGEST=sha256:$(printf '%064d' 1)
 cat >"$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -eu
-[[ ${!#} == 'https://api.github.com/users/example/packages/container/test%2Finstaller-secureboot' ]]
+[[ ${!#} == 'https://api.github.com/users/example/packages/container/test%2Finstaller-private' ]]
 [[ $(cat) == 'Authorization: Bearer test-only' ]]
 while [[ $1 != -o ]]; do shift; done
 echo "$RESPONSE" > "$2"
-if [[ -e $RUNNER_TEMP/reserved ]]; then
-    echo "${AFTER_PUSH:-200}"
-else
-    echo "${STATUS:-200}"
-fi
+echo "${STATUS:-200}"
 SH
 cat >"$tmp/bin/docker" <<'SH'
 #!/usr/bin/env bash
@@ -29,13 +25,13 @@ set -eu
 case "$1" in
     login)
         [[ "$*" == 'login ghcr.io --username builder --password-stdin' && $(cat) == test-only ]]
-        touch "$DOCKER_CONFIG/config.json" ;;
+        touch "$DOCKER_CONFIG/config.json" "$RUNNER_TEMP/login" ;;
     build)
-        [[ "$*" == 'build --quiet -t ghcr.io/example/test/installer-secureboot:bootstrap-1-2 -' ]]
-        [[ $(cat) == $'FROM scratch\nLABEL org.opencontainers.image.source="https://github.com/Example/Test"' ]]
-        touch "$DOCKER_CONFIG/scratch" ;;
+        [[ $4 == ghcr.io/example/test/installer-private:bootstrap-* && $5 == - ]]
+        [[ $(cat) == $'FROM scratch\nLABEL purpose="Private installer package reservation"' ]]
+        echo "$4" > "$RUNNER_TEMP/scratch" ;;
     push)
-        [[ -e $DOCKER_CONFIG/scratch && $2 == ghcr.io/example/test/installer-secureboot:bootstrap-1-2 ]]
+        [[ $(cat "$RUNNER_TEMP/scratch") == "$2" ]]
         touch "$RUNNER_TEMP/reserved" ;;
     *) exit 1 ;;
 esac
@@ -44,7 +40,7 @@ cat >"$tmp/bin/skopeo" <<'SH'
 #!/usr/bin/env bash
 set -eu
 [[ -z ${GH_TOKEN:-} && $2 == --authfile && -f $3 ]]
-[[ ${!#} == "docker://ghcr.io/example/test/installer-secureboot:sha-$GITHUB_SHA-1-2" ]]
+[[ ${!#} == "docker://ghcr.io/example/test/installer-private:sha-$GITHUB_SHA-1-2" ]]
 case "$1" in
     copy)
         [[ $4 == --digestfile && $6 == "docker-archive:$RUNNER_TEMP/out/installer-amd64-secureboot.tar" ]]
@@ -54,42 +50,33 @@ case "$1" in
     *) exit 1 ;;
 esac
 SH
-printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/sleep"
 chmod +x "$tmp/bin/"*
 (cd "$tmp/out" && echo fixture > installer-amd64-secureboot.tar && sha256sum installer-amd64-secureboot.tar > SHA256SUMS)
-publish() {
-    scripts/ghcr-package.sh reserve >"$tmp/log" 2>&1 &&
-        scripts/publish-signed.sh "$tmp/out" >>"$tmp/log" 2>&1
-}
+publish() { scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; }
 reject() {
     if publish; then echo 'Invalid package accepted' >&2; exit 1; fi
+    test ! -e "$tmp/login"
     test ! -e "$tmp/pushed"
     test ! -e "$GITHUB_STEP_SUMMARY"
 }
-valid='{"package_type":"container","name":"test/installer-secureboot","owner":{"login":"Example"},"visibility":"private","repository":{"id":42}}'
+valid='{"package_type":"container","name":"test/installer-private","owner":{"login":"Example"},"visibility":"private","repository":null}'
 export RESPONSE
-for invalid in '{"visibility":null}' '{"visibility":"public"}' '{"repository":{"id":7}}' '{"repository":null}' '{"owner":{"login":"other"}}' '{"name":"test/installer"}'; do
+for invalid in '{"visibility":null}' '{"visibility":"public"}' '{"repository":{"id":7}}' '{"owner":{"login":"other"}}' '{"name":"test/installer"}' '{"package_type":"npm"}'; do
     RESPONSE=$(jq -cn --argjson valid "$valid" --argjson extra "$invalid" '$valid + $extra')
     reject
 done
 RESPONSE=$valid
 STATUS=403 reject
-if STATUS=404 scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; then exit 1; fi
-test ! -e "$tmp/pushed"
+STATUS=404 reject
+if GITHUB_ACTIONS=true scripts/ghcr-package.sh bootstrap Example/Test >"$tmp/log" 2>&1; then exit 1; fi
 test ! -e "$tmp/reserved"
-STATUS=404 AFTER_PUSH=404 reject
+env -u GITHUB_ACTIONS -u CI scripts/ghcr-package.sh bootstrap Example/Test >"$tmp/log"
 test -e "$tmp/reserved"
-rm "$tmp/reserved"
-RESPONSE='{"visibility":"public"}' STATUS=404 reject
-test -e "$tmp/reserved"
-rm "$tmp/reserved"
 if REMOTE_DIGEST=sha256:wrong publish; then echo 'Digest mismatch accepted' >&2; exit 1; fi
 test -e "$tmp/pushed"
 test ! -e "$GITHUB_STEP_SUMMARY"
-test ! -e "$tmp/reserved"
-STATUS=404 publish
-test -e "$tmp/reserved"
-grep -Fq "ghcr.io/example/test/installer-secureboot@$DIGEST" "$GITHUB_STEP_SUMMARY"
+publish
+grep -Fq "ghcr.io/example/test/installer-private@$DIGEST" "$GITHUB_STEP_SUMMARY"
 if grep -q 'test-only' "$tmp/log" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
-if compgen -G "$tmp/registry.*" >/dev/null; then exit 1; fi
+if compgen -G "$tmp/registry.*" || compgen -G "$tmp/metadata.*"; then exit 1; fi
 echo 'Private package checks passed'
