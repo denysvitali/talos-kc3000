@@ -1,17 +1,5 @@
 name: Build kernel
 on:
-  push:
-    branches: [main]
-    paths:
-      - patches/*.patch
-      - versions.yaml
-      - scripts/build.sh
-      - scripts/cache-key.sh
-      - scripts/kernel.sh
-      - scripts/fetch.sh
-      - scripts/version
-      - .github/actions/**
-      - .github/workflows/build-kernel.yaml
   pull_request:
   workflow_dispatch:
 permissions:
