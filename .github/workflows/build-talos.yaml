@@ -1,11 +1,21 @@
 name: Build Talos
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/initramfs.sh
+      - .github/workflows/build-talos.yaml
 permissions:
   contents: read
   packages: write
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # Share the kernel queue so simultaneous jobs avoid duplicate cold builds.
+    concurrency:
+      group: amd64-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 330
     env:
       TARGET: talos
