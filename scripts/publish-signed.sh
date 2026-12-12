@@ -10,9 +10,8 @@ dir=${1:?signed installer directory}
 [[ ${GITHUB_SHA:?} =~ ^[0-9a-f]{40}$ ]]
 [[ ${GITHUB_RUN_ID:?} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:?} =~ ^[0-9]+$ ]]
 repo=${GITHUB_REPOSITORY,,}
-owner=${repo%/*}
-package="${repo#*/}/installer-secureboot"
-image="ghcr.io/$owner/$package"
+image="ghcr.io/$repo/installer-secureboot"
+check=$(dirname "$0")/ghcr-package.sh
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
 trap 'rm -rf -- "$registry"' EXIT
@@ -20,15 +19,8 @@ export DOCKER_CONFIG="$registry"
 (cd "$dir" && sha256sum --check --status SHA256SUMS)
 printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
 
-# Personal namespace. An installation token uses the named owner endpoint.
-metadata() {
-    printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
-        curl -sS --max-time 15 --header @- -o "$registry/package.json" -w '%{http_code}' \
-            "https://api.github.com/users/$owner/packages/container/${package//\//%2F}"
-}
-
-status=$(metadata)
-if [[ $status == 404 ]]; then
+status=$("$check" installer-secureboot)
+if [[ $status == "HTTP 404" ]]; then
     # GHCR assigns visibility on first push. Send only a harmless scratch
     # image until GitHub confirms the package identity and visibility.
     echo 'Reserving the Secure Boot package with an empty image'
@@ -40,21 +32,13 @@ DOCKERFILE
     docker push "$probe" >/dev/null
     for delay in 1 2 4 8; do
         sleep "$delay"
-        status=$(metadata)
-        [[ $status == 404 ]] || break
+        status=$("$check" installer-secureboot)
+        [[ $status == "HTTP 404" ]] || break
     done
 fi
 unset GH_TOKEN
-if [[ $status != 200 ]]; then
-    echo "::error::GHCR package lookup returned HTTP $status. Signed upload blocked."
-    exit 1
-fi
-if ! jq -e --arg owner "$owner" --arg name "$package" --arg id "$GITHUB_REPOSITORY_ID" '
-    .visibility == "private" and .package_type == "container" and
-    (.owner.login | ascii_downcase) == $owner and .name == $name and
-    (.repository.id | tostring) == $id
-' "$registry/package.json" >/dev/null; then
-    echo '::error::Expected a private GHCR package owned by this account and linked to this repository.'
+if [[ $status != verified ]]; then
+    echo "::error::GHCR package check failed ($status). Signed upload blocked."
     exit 1
 fi
 echo 'Verified private GHCR package and repository link'

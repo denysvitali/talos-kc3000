@@ -58,6 +58,21 @@ jobs:
             cat "$WORK/assets/SHA256SUMS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check GHCR metadata access before enabling signing
+        if: github.event_name == 'push' && vars.SECUREBOOT_ENABLED != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWITCH_UNSET: ${{ vars.SECUREBOOT_ENABLED == '' }}
+        run: |
+          # Exercise the same read-only check on an existing package. The cache
+          # is optional and no package is created while signing is disabled.
+          status=$(scripts/ghcr-package.sh kernel-cache) || status=unavailable
+          switch=disabled
+          if [[ $SWITCH_UNSET == true ]]; then switch=unset; fi
+          {
+            echo "Private GHCR metadata check on kernel-cache returned $status."
+            echo "Production signing skipped. The SECUREBOOT_ENABLED repository variable is $switch."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   test-signing:
     name: Test signing with disposable keys (no publication)
