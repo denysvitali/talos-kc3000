@@ -17,6 +17,14 @@ else
     grep -Fx "  linux_version: $linux" pkgs/Pkgfile
     cp "$here/../patches/0090-kc3000-no-fua.patch" pkgs/kernel/build/patches/
 
+    # Trust modules signed by the stock amd64 build alongside our own modules.
+    # The pkgs build copies /pkg/certs/* to /src/certs before make.
+    cert="talos-$("$here/version" talos)-amd64.x509"
+    cp "$here/../profiles/$cert" pkgs/kernel/build/certs/
+    config=pkgs/kernel/build/config-amd64
+    grep -Fx 'CONFIG_SYSTEM_TRUSTED_KEYS=""' "$config"
+    sed -i "s|^CONFIG_SYSTEM_TRUSTED_KEYS=.*|CONFIG_SYSTEM_TRUSTED_KEYS=\"certs/$cert\"|" "$config"
+
     # Only export the final result. Intermediate layers may contain module keys.
     cache=()
     if [[ -n ${CACHE_REF:-} ]]; then

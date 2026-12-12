@@ -20,7 +20,10 @@ and thermal protection enabled. The build does not change drive firmware.
 
 The [public Secure Boot installer](https://github.com/denysvitali/talos-kc3000/pkgs/container/talos-kc3000%2Finstaller-secureboot)
 is available for amd64 without a registry login. It includes no system
-extensions. Your firmware must trust its signing certificate.
+extensions at the original digest. Your firmware must trust its signing certificate.
+
+Public CI now also builds a [K2 variant](docs/k2.md) with eight official
+extensions under a separate `k2-sha-…` tag. Use its own verified digest.
 
 [Follow the Talos installation and upgrade guide](docs/using-the-installer.md)
 for a verified image digest, compatibility checks, rollback and how to
@@ -28,7 +31,7 @@ confirm `no_fua` on the drive. The `bootstrap-*` tag is an empty placeholder.
 
 ## Test and build
 
-Use a Linux amd64 host with Bash, Make, curl, jq, patch, Python 3 and a C compiler.
+Use a Linux amd64 host with Bash, Make, curl, jq, patch, OpenSSL 3, Python 3 and a C compiler.
 `make test` checks hashes, applies the patch to upstream driver files and
 compiles the matching and cache logic. No NVMe hardware is required.
 
@@ -49,8 +52,8 @@ Test on disposable hardware with a known-good recovery path before deployment.
 
 Pushes to main run a full build and a Secure Boot signing test. Configure
 [automatic signing](docs/automatic-signing.md) once to publish verified
-installers to GHCR with the built-in GitHub Actions token. Choose a public
-generic installer or a private build with extensions. Deployment stays manual.
+installers to GHCR with the built-in GitHub Actions token. Choose the public
+generic and K2 builds or a private build with custom extensions. Deployment stays manual.
 
 See also [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
 

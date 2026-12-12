@@ -24,14 +24,29 @@ esac
 printf '%s\n' "$UKI_SIGNING_KEY" > "$tmp/uki-signing-key.pem"
 printf '%s\n' "$UKI_SIGNING_CERT" > "$tmp/uki-signing-cert.pem"
 printf '%s\n' "$PCR_SIGNING_KEY" > "$tmp/pcr-signing-key.pem"
-if [[ $SYSTEM_EXTENSIONS != none ]]; then
+profile=${3:-default}
+if [[ $profile == k2 && ${INSTALLER_VISIBILITY:-private} == public ]]; then
+    cp "$here/../profiles/k2-$("$here/version" talos).lock" "$tmp/extensions.lock"
+    test -s "$tmp/extensions.lock"
+elif [[ $profile != default ]]; then
+    echo "Unsupported installer profile or visibility" >&2
+    exit 1
+elif [[ $SYSTEM_EXTENSIONS != none ]]; then
     printf '%s\n' "${SYSTEM_EXTENSIONS%$'\n'}" > "$tmp/extensions.lock"
 else
     : > "$tmp/extensions.lock"
 fi
 unset UKI_SIGNING_KEY UKI_SIGNING_CERT PCR_SIGNING_KEY SYSTEM_EXTENSIONS
+if [[ $profile == k2 ]]; then
+    /usr/bin/python3 "$here/verify-k2.py" --profile
+fi
 openssl x509 -in "$tmp/uki-signing-cert.pem" -outform DER -out "$tmp/uki-signing-cert.cer"
 "$here/sign.sh" "$assets" "$tmp" "$out" "$tmp/extensions.lock"
+if [[ $profile == k2 ]]; then
+    objcopy -O binary --only-section=.initrd "$out/vmlinuz.efi" "$tmp/initrd"
+    /usr/bin/python3 "$here/verify-k2.py" "$assets" "$tmp/initrd"
+fi
+printf '%s\n' "$profile" > "$out/profile"
 # Bind the verified archive to the same destination used during signing.
 printf '%s\n' "${INSTALLER_VISIBILITY:-private}" > "$out/visibility"
-(cd "$out" && sha256sum visibility >> SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$out" && sha256sum visibility profile >> SHA256SUMS && sha256sum -c SHA256SUMS)

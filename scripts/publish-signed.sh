@@ -15,6 +15,11 @@ if [[ $(cat "$dir/visibility") != "$visibility" ]]; then
     exit 1
 fi
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+case $(cat "$dir/profile") in
+    default) ;;
+    k2) [[ $visibility == public ]]; tag="k2-$tag" ;;
+    *) exit 1 ;;
+esac
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
 trap 'rm -rf -- "$registry"' EXIT
 export DOCKER_CONFIG="$registry"

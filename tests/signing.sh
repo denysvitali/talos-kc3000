@@ -55,7 +55,7 @@ cat >"$tmp/bin/skopeo" <<'SH'
 #!/usr/bin/env bash
 set -eu
 [[ -z ${GH_TOKEN:-} ]]
-[[ ${!#} == "docker://ghcr.io/example/test/$EXPECTED_PACKAGE:sha-$GITHUB_SHA-1-2" ]]
+[[ ${!#} == "docker://ghcr.io/example/test/$EXPECTED_PACKAGE:${PREFIX:-}sha-$GITHUB_SHA-1-2" ]]
 if [[ $1 == inspect && $EXPECTED_PACKAGE == installer-secureboot ]]; then
     [[ $2 == --no-creds ]]
 else
@@ -74,7 +74,8 @@ chmod +x "$tmp/bin/"*
 fixture() {
     (cd "$tmp/out" && echo fixture > installer-amd64-secureboot.tar &&
         echo "$INSTALLER_VISIBILITY" > visibility &&
-        sha256sum installer-amd64-secureboot.tar visibility > SHA256SUMS)
+        echo "${PROFILE:-default}" > profile &&
+        sha256sum installer-amd64-secureboot.tar visibility profile > SHA256SUMS)
 }
 fixture
 publish() { scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; }
@@ -122,6 +123,9 @@ grep -Fq 'Refusing to include private extensions' "$tmp/log"
 STATUS=404 publish
 publish
 grep -Fq "ghcr.io/example/test/installer-secureboot@$DIGEST" "$GITHUB_STEP_SUMMARY"
+PROFILE=k2 fixture
+PREFIX=k2- publish
+grep -Fq "Tag **k2-sha-$GITHUB_SHA-1-2**" "$GITHUB_STEP_SUMMARY"
 if grep -q 'test-only' "$tmp/log" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
 if compgen -G "$tmp/registry.*" || compgen -G "$tmp/metadata.*"; then exit 1; fi
 echo 'Public and private package checks passed'

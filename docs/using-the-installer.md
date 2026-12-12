@@ -8,6 +8,9 @@ Secure Boot ISO or PXE media.
 
 ## Choose an image
 
+For a system that requires the eight [K2 extensions](k2.md), use the separate
+K2 build. The digest below is **generic**.
+
 Use this verified digest from [build 49010224725](https://github.com/denysvitali/talos-kc3000/actions/runs/49010224725).
 Keep the same shell open for the examples.
 

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp -r scripts versions.yaml patches "$tmp/"
+cp -r scripts versions.yaml profiles patches "$tmp/"
 cd "$tmp"
 
 kernel=$(scripts/cache-key.sh kernel)
@@ -33,6 +33,12 @@ if type -P mksquashfs unsquashfs zstd cpio >/dev/null; then
     fi
     echo signed > "$module"
 fi
+
+cert="profiles/talos-$(scripts/version talos)-amd64.x509"
+cp "$cert" saved
+echo change >> "$cert"
+[[ $(scripts/cache-key.sh kernel) != "$kernel" ]]
+mv saved "$cert"
 
 # A Talos-only patch or update should preserve the expensive kernel build.
 echo change >> patches/talos/initramfs-dependencies.patch

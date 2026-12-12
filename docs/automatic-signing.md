@@ -17,7 +17,7 @@ The signing keys and certificate belong under Environment secrets.
 | `SECUREBOOT_ENABLED` | `SECUREBOOT_VISIBILITY` | Result on a successful push to main |
 | --- | --- | --- |
 | Unset or `false` | Any | Sign with disposable keys, verify and discard |
-| `true` | `public` | Publish a generic installer to `ghcr.io/<owner>/<repo>/installer-secureboot` |
+| `true` | `public` | Publish generic and K2 installers to `ghcr.io/<owner>/<repo>/installer-secureboot` |
 | `true` | `private` | Publish to the existing `ghcr.io/<owner>/<repo>/installer-private` package |
 | `true` | Unset | Sign and verify with the configured keys, then discard if no extension setting exists |
 
@@ -31,10 +31,10 @@ the signatures. The [signing script](../scripts/sign.sh) mounts the two
 private keys read-only for the imager. The publisher uploads only the
 installer archive.
 
-Public builds always use the original boot pair without system extensions.
-The job ignores the private `SYSTEM_EXTENSIONS` secret and verifies the
-embedded initramfs byte for byte. Use the private option if your systems
-require extensions. The separate unsigned release uses the `installer` package.
+The generic public tag uses the unchanged boot pair. A second
+[public K2 tag](k2.md) uses only the reviewed official extension pins in
+this repository. Both ignore the private `SYSTEM_EXTENSIONS` secret.
+Use the private option for any other extension selection. The separate unsigned release uses the `installer` package.
 
 ## One-time owner setup
 
@@ -78,7 +78,7 @@ After you select a destination, each successful push to `main` signs and publish
 Set `SECUREBOOT_ENABLED=false` before changing keys or switching destinations.
 Changes affect future runs only. Missing inputs or failed checks stop the job.
 
-#### Public generic installer
+#### Public generic and K2 installers
 
 Review the certificate's identity fields before enabling public distribution.
 The public repository's workflow can [create a public package using its built-in token](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows).
@@ -112,7 +112,7 @@ approving runs. Anyone with pull access can inspect the included extensions.
 
 Supply one pullable image reference per line ending in `@sha256:` and its
 64 lowercase hex digits. For a bare installer set `SYSTEM_EXTENSIONS` to
-the literal `none`. Never commit the lock list. The imager must be able to
+the literal `none`. Never commit a private lock list. The imager must be able to
 pull extensions without credentials.
 
 ```bash

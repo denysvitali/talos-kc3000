@@ -10,7 +10,7 @@ inputs() {
     case $stage in
         kernel)
             for pin in linux pkgs_commit pkgs_sha256; do scripts/version "$pin"; done
-            sha256sum patches/*.patch
+            sha256sum patches/*.patch "profiles/talos-$(scripts/version talos)-amd64.x509"
             ;;
         initramfs)
             for pin in talos talos_commit talos_sha256 pkgs; do scripts/version "$pin"; done
