@@ -6,12 +6,12 @@ The script targets denysvitali/talos-kc3000. It enables all actions, requires
 approval for all external contributors, selects read-only defaults and
 disables workflow approval or creation of pull requests.
 
-* **Build kernel** tests pull requests with read access. Selected pushes to
-  main and manual runs test and assemble the kernel on a single GitHub-hosted
-  Ubuntu amd64 runner.
-* **Build Talos** uploads the unsigned boot pair and hashes. Run it manually
-  after changing the kernel or version pins. Changes to the initramfs script,
-  Talos patches or Talos workflow on main also run it to warm the cache.
+* **Build kernel** tests pull requests with read access. A manual run
+  produces a kernel-only artifact.
+* **Build Talos** builds both boot files on every push to main and on manual
+  dispatch. After successful pushes, a fresh runner [signs automatically](automatic-signing.md).
+  Until configured, it tests signing with disposable keys and discards the result.
+  Manual runs only produce unsigned assets.
 * **Check upstream** reports the latest Talos release weekly and fails for
   review if a Linux mainline or 6.18 stable quirk entry pairs a KC3000
   identifier with a FUA quirk. This heuristic can miss a differently

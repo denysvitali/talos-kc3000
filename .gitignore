@@ -6,3 +6,7 @@
 *.tar
 _out/
 __pycache__/
+extensions.lock
+*.auth
+*.p12
+*.pfx

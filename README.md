@@ -37,6 +37,10 @@ can generate a new module signing key. The build compares the NVMe module in
 the initramfs with the kernel output. External modules may require rebuilding.
 Test on disposable hardware with a known-good recovery path before deployment.
 
-See [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
+Pushes to main run a full build and a Secure Boot signing test. Configure
+[automatic signing](docs/automatic-signing.md) once to publish verified
+installers to a private GHCR package. Deployment stays manual.
+
+See also [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
 
 Licensed under [GPL-2.0-only](LICENSE). Upstream components retain their own licenses.

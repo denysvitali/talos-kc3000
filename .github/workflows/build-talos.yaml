@@ -86,3 +86,47 @@ jobs:
             scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$tmp/signed"
           skopeo copy "docker-archive:$tmp/signed/installer-amd64-secureboot.tar" "dir:$tmp/check"
           echo "Disposable signing test passed. No production signing or publication." >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    name: Sign and publish private Secure Boot installer
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SECUREBOOT_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: secureboot
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-signing
+        with:
+          artifact-id: ${{ needs.build.outputs.artifact-id }}
+          manifest-sha256: ${{ needs.build.outputs.manifest-sha256 }}
+      - name: Sign and verify privately
+        shell: bash
+        env:
+          UKI_SIGNING_KEY: ${{ secrets.UKI_SIGNING_KEY }}
+          UKI_SIGNING_CERT: ${{ secrets.UKI_SIGNING_CERT }}
+          PCR_SIGNING_KEY: ${{ secrets.PCR_SIGNING_KEY }}
+          SYSTEM_EXTENSIONS: ${{ secrets.SYSTEM_EXTENSIONS }}
+        run: |
+          # Imager and sbverify output can contain certificates and extension names.
+          scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$RUNNER_TEMP/signed" >/dev/null 2>&1 || {
+            echo "::error::Private signing or verification failed. Check the PEM files and extension pins."
+            exit 1
+          }
+      - name: Publish verified installer to private GHCR
+        shell: bash
+        env:
+          INSTALLER_PACKAGE: ${{ secrets.INSTALLER_PACKAGE }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          scripts/publish-signed.sh "$RUNNER_TEMP/signed" >/dev/null 2>&1 || {
+            echo "::error::Private publication failed. Check package ownership, visibility, permissions and digest."
+            exit 1
+          }
+      - name: Discard private outputs
+        if: always()
+        shell: bash
+        run: rm -rf -- "${RUNNER_TEMP:?}/signed"
