@@ -7,11 +7,11 @@ approval for all external contributors, selects read-only defaults and
 disables workflow approval or creation of pull requests.
 
 * **Build kernel** tests pull requests with read access. Selected pushes to
-  main and manual runs also compile on GitHub-hosted Ubuntu amd64 runners.
-  Check disk and memory logs before planning a full build.
-* **Build Talos** runs manually and uploads the unsigned boot pair and hashes.
-  Builds on main may write the GHCR kernel cache using the job token. Only
-  final layers are exported to avoid publishing intermediate signing material.
+  main and manual runs test and assemble the kernel on a single GitHub-hosted
+  Ubuntu amd64 runner.
+* **Build Talos** uploads the unsigned boot pair and hashes. Run it manually
+  after changing the kernel or version pins. Changes to the initramfs script,
+  Talos patches or Talos workflow on main also run it to warm the cache.
 * **Check upstream** reports the latest Talos release weekly and fails for
   review if a Linux mainline or 6.18 stable quirk entry pairs a KC3000
   identifier with a FUA quirk. This heuristic can miss a differently
@@ -20,6 +20,38 @@ disables workflow approval or creation of pull requests.
   [versions.yaml](../versions.yaml). Tag only reviewed, tested commits.
   The workflow publishes unsigned amd64 images using GITHUB_TOKEN and
   creates a GitHub prerelease with attested boot assets and image digests.
+
+## What CI reuses
+
+Kernel and Talos jobs on the same ref share a queue. A running build can finish
+and save its outputs before the next job starts. A newer queued job can replace
+an older pending one. Pull requests only run the source and cache tests.
+
+| Output | Inputs for an exact Actions cache hit | Checks at restore |
+| --- | --- | --- |
+| Kernel and signed modules | Linux version, pkgs commit and archive hash, kernel patches and kernel build scripts | Recompute and compare the package file manifest |
+| Initramfs | Talos version, commit and archive hash, pkgs version, Talos patches, initramfs build scripts and the actual kernel package manifest | Verify both boot file hashes and compare the embedded NVMe module byte for byte |
+
+The kernel is saved before the initramfs build, so a Talos retry can reuse
+it. A fresh module signing key changes the package manifest even when source
+inputs stay the same. Only main writes caches. Cache misses fall back to
+BuildKit using separate GHCR tags under `kernel-cache` for the kernel
+(`amd64`) and initramfs (`initramfs-amd64`). Both exports use `mode=min`
+to keep intermediate layers and generated signing keys off the registry.
+
+Look for `Cache hit for` in the Actions logs or `CACHED` in BuildKit output.
+If both miss, expect a full build. If a cached file fails verification, remove
+the affected entry from Actions → Caches before retrying. Local builds use
+the selected Buildx builder's own cache.
+
+The [Talos build patch](../patches/talos/initramfs-dependencies.patch) limits
+Go dependency loading to init, machined, version generation, the SquashFS
+helper and the SBOM builder. The full upstream workspace also requests
+`github.com/ONSdigital/dp-mocking@v0.11.0` through unrelated development
+tools. The patch keeps the upstream module manifests, checksums and
+`go mod verify`. Recheck the target list when updating Talos.
+
+## Published images and verification
 
 Published names share the prefix `ghcr.io/denysvitali/talos-kc3000/`.
 The kernel package contains the kernel and modules. The imager overlays the

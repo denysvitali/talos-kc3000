@@ -31,10 +31,24 @@ jobs:
       - uses: ./.github/actions/build
         with:
           token: ${{ github.token }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Upload unsigned boot pair
+        id: boot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ env.TARGET }}-amd64-${{ github.sha }}
           path: ${{ env.WORK }}/assets/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Record the verified boot pair
+        env:
+          ARTIFACT_URL: ${{ steps.boot.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Talos $(scripts/version talos) / Linux $(scripts/version linux) / amd64"
+            echo "[Download unsigned boot pair]($ARTIFACT_URL)"
+            echo
+            echo '```'
+            cat "$WORK/assets/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

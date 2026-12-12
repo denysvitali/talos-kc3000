@@ -19,10 +19,35 @@ scripts/kernel.sh "$tmp" restore
 (cd assets && sha256sum -c SHA256SUMS)
 initramfs=$(scripts/cache-key.sh initramfs "$tmp")
 
-# A Talos-only update should preserve the expensive kernel build.
+# With the full build prerequisites, also exercise a real zstd/cpio/SquashFS
+# round trip. Both file hashes must match, and so must the module inside.
+if type -P mksquashfs unsquashfs zstd cpio >/dev/null; then
+    mksquashfs kernel rootfs.sqsh -quiet -no-progress -processors 1
+    echo ./rootfs.sqsh | cpio -o --quiet -H newc | zstd -q -o assets/initramfs.xz
+    (cd assets && sha256sum vmlinuz initramfs.xz > SHA256SUMS)
+    scripts/initramfs.sh "$tmp" restore
+    echo wrong > "$module"
+    if scripts/initramfs.sh "$tmp" restore >/dev/null 2>&1; then
+        echo "Accepted an initramfs with a mismatched module" >&2
+        exit 1
+    fi
+    echo signed > "$module"
+fi
+
+# A Talos-only patch or update should preserve the expensive kernel build.
+echo change >> patches/talos/initramfs-dependencies.patch
+[[ $(scripts/cache-key.sh kernel) == "$kernel" ]]
+[[ $(scripts/cache-key.sh initramfs "$tmp") != "$initramfs" ]]
+initramfs=$(scripts/cache-key.sh initramfs "$tmp")
 sed -i 's/^talos_commit: .*/talos_commit: changed/' versions.yaml
 [[ $(scripts/cache-key.sh kernel) == "$kernel" ]]
 [[ $(scripts/cache-key.sh initramfs "$tmp") != "$initramfs" ]]
+
+# The package archive and patches are kernel inputs.
+cp versions.yaml pins
+sed -i 's/^pkgs_sha256: .*/pkgs_sha256: changed/' versions.yaml
+[[ $(scripts/cache-key.sh kernel) != "$kernel" ]]
+mv pins versions.yaml
 echo change >> patches/0090-kc3000-no-fua.patch
 [[ $(scripts/cache-key.sh kernel) != "$kernel" ]]
 
