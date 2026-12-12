@@ -1,43 +1,121 @@
 name: Build unsigned amd64 assets
-description: Prepare a disposable hosted runner and build the kernel or Talos
+description: Reuse verified kernel and initramfs outputs on disposable hosted runners
 inputs:
   token:
-    description: Token for the GHCR build cache
+    description: Token for GHCR
     required: true
 runs:
   using: composite
   steps:
-    - uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
+    - name: Identify kernel inputs
+      id: inputs
+      shell: bash
+      run: |
+        mkdir -m 700 "$WORK"
+        key=$(scripts/cache-key.sh kernel)
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        df -h "$RUNNER_TEMP"
+        echo "free_gib=$(df -BG --output=avail "$RUNNER_TEMP" | tail -1 | tr -dc '0-9')" >> "$GITHUB_OUTPUT"
+
+    - name: Restore kernel and signed modules
+      id: kernel
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.inputs.outputs.key }}
+        path: |
+          ${{ env.WORK }}/kernel
+          ${{ env.WORK }}/kernel.sha256
+
+    # The first cold build consumed 43 GiB. Leave extra space for Talos.
+    - if: steps.kernel.outputs.cache-hit != 'true' && (steps.inputs.outputs.free_gib < 65 || (env.TARGET != 'kernel' && steps.inputs.outputs.free_gib < 85))
+      uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
       with:
         large-packages: false
         swap-storage: false
-    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+    - if: steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       with:
         cache-binary: false
         buildkitd-flags: --debug=false
         buildkitd-config-inline: |
           [worker.oci]
             max-parallelism = 2
-    - name: Prepare runner
+
+    - name: Prepare registry fallback and publishing
+      if: steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends zstd cpio squashfs-tools skopeo
         echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         echo "CACHE_REF=ghcr.io/${GITHUB_REPOSITORY,,}/kernel-cache:amd64" >> "$GITHUB_ENV"
-        df -h "$RUNNER_TEMP"
-        free -h
-    - name: Build unsigned assets
+        echo "WRITE_CACHE=${{ github.ref == 'refs/heads/main' }}" >> "$GITHUB_ENV"
+
+    - name: Build or verify kernel
+      id: package
       shell: bash
       env:
-        WRITE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+        MODE: ${{ steps.kernel.outputs.cache-hit == 'true' && 'restore' || 'build' }}
       run: |
-        scripts/build.sh "$WORK" "$TARGET"
-        cd "$WORK/assets"
-        sha256sum --check SHA256SUMS
-    - if: always()
+        scripts/kernel.sh "$WORK" "$MODE"
+        echo "Kernel stage — $MODE" >> "$GITHUB_STEP_SUMMARY"
+        if [[ $TARGET != kernel ]]; then
+          key=$(scripts/cache-key.sh initramfs "$WORK")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save kernel before building Talos
+      if: github.ref == 'refs/heads/main' && steps.kernel.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ${{ steps.inputs.outputs.key }}
+        path: |
+          ${{ env.WORK }}/kernel
+          ${{ env.WORK }}/kernel.sha256
+
+    - name: Restore matching initramfs
+      if: env.TARGET != 'kernel'
+      id: initramfs
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ${{ steps.package.outputs.key }}
+        path: |
+          ${{ env.WORK }}/assets/initramfs.xz
+          ${{ env.WORK }}/assets/SHA256SUMS
+
+    - name: Build or verify initramfs
+      if: env.TARGET != 'kernel'
+      shell: bash
+      env:
+        MODE: ${{ steps.initramfs.outputs.cache-hit == 'true' && 'restore' || 'build' }}
+      run: |
+        packages=()
+        for tool in zstd cpio unsquashfs skopeo; do
+          if [[ $tool == skopeo && $TARGET != release ]]; then continue; fi
+          command -v "$tool" >/dev/null || packages+=("${tool/unsquashfs/squashfs-tools}")
+        done
+        if (( ${#packages[@]} )); then
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        fi
+        scripts/initramfs.sh "$WORK" "$MODE"
+        echo "Initramfs stage — $MODE" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Verify boot assets
+      shell: bash
+      run: cd "$WORK/assets" && sha256sum --check SHA256SUMS
+
+    - name: Save verified initramfs
+      if: env.TARGET != 'kernel' && github.ref == 'refs/heads/main' && steps.initramfs.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ${{ steps.package.outputs.key }}
+        path: |
+          ${{ env.WORK }}/assets/initramfs.xz
+          ${{ env.WORK }}/assets/SHA256SUMS
+
+    - if: always() && (steps.kernel.outputs.cache-hit != 'true' || env.TARGET != 'kernel')
       shell: bash
       continue-on-error: true
-      run: df -h "$RUNNER_TEMP" && free -h && docker buildx du
+      run: df -h "$RUNNER_TEMP" && free -h && docker buildx du | tail -5
