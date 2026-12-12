@@ -39,8 +39,8 @@ Test on disposable hardware with a known-good recovery path before deployment.
 
 Pushes to main run a full build and a Secure Boot signing test. Configure
 [automatic signing](docs/automatic-signing.md) once to publish verified
-installers to a private GHCR package using the built-in GitHub Actions token.
-Deployment stays manual.
+installers to GHCR with the built-in GitHub Actions token. Choose a public
+generic installer or a private build with extensions. Deployment stays manual.
 
 See also [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
 

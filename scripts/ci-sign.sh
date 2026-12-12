@@ -12,6 +12,15 @@ trap 'rm -rf -- "$tmp"' EXIT
 : "${UKI_SIGNING_CERT:?missing UKI certificate}"
 : "${PCR_SIGNING_KEY:?missing PCR signing key}"
 : "${SYSTEM_EXTENSIONS:?set to a digest lock list or none}"
+case ${INSTALLER_VISIBILITY:-private} in
+    public)
+        if [[ $SYSTEM_EXTENSIONS != none ]]; then
+            echo 'Refusing to include private extensions in the public installer' >&2
+            exit 1
+        fi ;;
+    private) ;;
+    *) exit 1 ;;
+esac
 printf '%s\n' "$UKI_SIGNING_KEY" > "$tmp/uki-signing-key.pem"
 printf '%s\n' "$UKI_SIGNING_CERT" > "$tmp/uki-signing-cert.pem"
 printf '%s\n' "$PCR_SIGNING_KEY" > "$tmp/pcr-signing-key.pem"
@@ -23,4 +32,6 @@ fi
 unset UKI_SIGNING_KEY UKI_SIGNING_CERT PCR_SIGNING_KEY SYSTEM_EXTENSIONS
 openssl x509 -in "$tmp/uki-signing-cert.pem" -outform DER -out "$tmp/uki-signing-cert.cer"
 "$here/sign.sh" "$assets" "$tmp" "$out" "$tmp/extensions.lock"
-(cd "$out" && sha256sum -c SHA256SUMS)
+# Bind the verified archive to the same destination used during signing.
+printf '%s\n' "${INSTALLER_VISIBILITY:-private}" > "$out/visibility"
+(cd "$out" && sha256sum visibility >> SHA256SUMS && sha256sum -c SHA256SUMS)

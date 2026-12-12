@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the private release gate without contacting GHCR or using real credentials.
+# Check both publication paths without contacting GHCR or using signing credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -7,13 +7,14 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/out"
 export RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY="$tmp/summary" PATH="$tmp/bin:$PATH"
 export GITHUB_REPOSITORY=Example/Test GITHUB_REPOSITORY_ID=42 GITHUB_ACTOR=builder GH_TOKEN=test-only
+export INSTALLER_VISIBILITY=private EXPECTED_PACKAGE=installer-private
 export GITHUB_SHA=1111111111111111111111111111111111111111 GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=2
 export DIGEST
 DIGEST=sha256:$(printf '%064d' 1)
 cat >"$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
 set -eu
-[[ ${!#} == 'https://api.github.com/users/example/packages/container/test%2Finstaller-private' ]]
+[[ ${!#} == "https://api.github.com/users/example/packages/container/test%2F$EXPECTED_PACKAGE" ]]
 [[ $(cat) == 'Authorization: Bearer test-only' ]]
 while [[ $1 != -o ]]; do shift; done
 echo "$RESPONSE" > "$2"
@@ -39,8 +40,13 @@ SH
 cat >"$tmp/bin/skopeo" <<'SH'
 #!/usr/bin/env bash
 set -eu
-[[ -z ${GH_TOKEN:-} && $2 == --authfile && -f $3 ]]
-[[ ${!#} == "docker://ghcr.io/example/test/installer-private:sha-$GITHUB_SHA-1-2" ]]
+[[ -z ${GH_TOKEN:-} ]]
+[[ ${!#} == "docker://ghcr.io/example/test/$EXPECTED_PACKAGE:sha-$GITHUB_SHA-1-2" ]]
+if [[ $1 == inspect && $EXPECTED_PACKAGE == installer-secureboot ]]; then
+    [[ $2 == --no-creds ]]
+else
+    [[ $2 == --authfile && -f $3 ]]
+fi
 case "$1" in
     copy)
         [[ $4 == --digestfile && $6 == "docker-archive:$RUNNER_TEMP/out/installer-amd64-secureboot.tar" ]]
@@ -51,7 +57,12 @@ case "$1" in
 esac
 SH
 chmod +x "$tmp/bin/"*
-(cd "$tmp/out" && echo fixture > installer-amd64-secureboot.tar && sha256sum installer-amd64-secureboot.tar > SHA256SUMS)
+fixture() {
+    (cd "$tmp/out" && echo fixture > installer-amd64-secureboot.tar &&
+        echo "$INSTALLER_VISIBILITY" > visibility &&
+        sha256sum installer-amd64-secureboot.tar visibility > SHA256SUMS)
+}
+fixture
 publish() { scripts/publish-signed.sh "$tmp/out" >"$tmp/log" 2>&1; }
 reject() {
     if publish; then echo 'Invalid package accepted' >&2; exit 1; fi
@@ -77,6 +88,25 @@ test -e "$tmp/pushed"
 test ! -e "$GITHUB_STEP_SUMMARY"
 publish
 grep -Fq "ghcr.io/example/test/installer-private@$DIGEST" "$GITHUB_STEP_SUMMARY"
+rm "$tmp/login" "$tmp/pushed" "$GITHUB_STEP_SUMMARY"
+INSTALLER_VISIBILITY=public
+EXPECTED_PACKAGE=installer-secureboot
+public='{"package_type":"container","name":"test/installer-secureboot","owner":{"login":"Example"},"visibility":"public","repository":{"id":42}}'
+RESPONSE=$public
+reject  # A previously signed private installer cannot be redirected.
+fixture
+RESPONSE=$valid reject
+RESPONSE=$(jq -c '.visibility = "private"' <<<"$public") reject
+RESPONSE=$(jq -c '.repository = null' <<<"$public") reject
+RESPONSE=$(jq -c '.repository.id = 7' <<<"$public") reject
+STATUS=403 reject
+INSTALLER_VISIBILITY=unknown reject
+if UKI_SIGNING_KEY=test UKI_SIGNING_CERT=test PCR_SIGNING_KEY=test SYSTEM_EXTENSIONS=custom \
+    scripts/ci-sign.sh "$tmp" "$tmp/unused" >"$tmp/log" 2>&1; then exit 1; fi
+grep -Fq 'Refusing to include private extensions' "$tmp/log"
+STATUS=404 publish
+publish
+grep -Fq "ghcr.io/example/test/installer-secureboot@$DIGEST" "$GITHUB_STEP_SUMMARY"
 if grep -q 'test-only' "$tmp/log" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
 if compgen -G "$tmp/registry.*" || compgen -G "$tmp/metadata.*"; then exit 1; fi
-echo 'Private package checks passed'
+echo 'Public and private package checks passed'

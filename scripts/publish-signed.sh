@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only the main signing job publishes to this private package.
+# Only the main signing job publishes verified installers.
 set -euo pipefail
 umask 077
 dir=${1:?signed installer directory}
@@ -9,6 +9,11 @@ dir=${1:?signed installer directory}
 [[ ${GITHUB_RUN_ID:?} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:?} =~ ^[0-9]+$ ]]
 package=$(dirname "$0")/ghcr-package.sh
 image=$("$package" image)
+visibility=${INSTALLER_VISIBILITY:-private}
+if [[ $(cat "$dir/visibility") != "$visibility" ]]; then
+    echo '::error::Installer visibility changed since signing. Upload blocked.'
+    exit 1
+fi
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")
 trap 'rm -rf -- "$registry"' EXIT
@@ -26,10 +31,12 @@ if ! skopeo copy --authfile "$auth" --digestfile "$registry/digest" \
 fi
 digest=$(cat "$registry/digest")
 [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
-if ! remote=$(skopeo inspect --authfile "$auth" --format '{{.Digest}}' "docker://$image:$tag" 2>/dev/null) ||
+access=(--authfile "$auth")
+if [[ $visibility == public ]]; then access=(--no-creds); fi
+if ! remote=$(skopeo inspect "${access[@]}" --format '{{.Digest}}' "docker://$image:$tag" 2>/dev/null) ||
     [[ $remote != "$digest" ]]; then
     echo '::error::Could not verify the published installer digest.'
     exit 1
 fi
-printf 'Verified private Secure Boot installer\n\n**%s@%s**\n\nTag **%s**\n' \
-    "$image" "$digest" "$tag" >> "${GITHUB_STEP_SUMMARY:?}"
+printf 'Verified %s Secure Boot installer\n\n**%s@%s**\n\nTag **%s**\n' \
+    "$visibility" "$image" "$digest" "$tag" >> "${GITHUB_STEP_SUMMARY:?}"
