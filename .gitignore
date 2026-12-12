@@ -1,0 +1,8 @@
+*.pem
+*.key
+*.cer
+*.crt
+*.efi
+*.tar
+_out/
+__pycache__/

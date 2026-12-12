@@ -1,1 +1,42 @@
 # talos-kc3000
+
+Experimental amd64 Talos Linux builds for a [reported Kingston KC3000 thermal issue](https://lore-kernel.gnuweeb.org/linux-nvme/20261203-nvme-kc3000-nofua-v1-1-6639a5aadcf1%40gmx.net/).
+The current target is Talos v1.14.7 with Linux 6.18.65. Hardware validation is pending.
+
+The workaround requires **all three** identifiers reported by the NVMe controller.
+
+| Vendor | Model | Firmware |
+| --- | --- | --- |
+| `0x2646` | `KINGSTON SKC3000D2048G` | `EIFK51.2` |
+
+The [patch](patches/0090-kc3000-no-fua.patch) adapts [Linux's no-FUA quirk](https://github.com/torvalds/linux/commit/f4ae106069982da3e36293d8e627cb9a540034a0).
+On matching drives the driver stops advertising native Force Unit Access
+while preserving volatile write-cache reporting. The block layer can then
+[issue a flush after the write](https://docs.kernel.org/block/writeback_cache_control.html).
+This may increase synchronous write latency. Keep barriers, flushes, cooling
+and thermal protection enabled. The build does not change drive firmware.
+
+## Test and build
+
+Use a Linux amd64 host with Bash, Make, curl, patch, Python 3 and a C compiler.
+`make test` checks hashes, applies the patch to upstream driver files and
+compiles the matching and cache logic. No NVMe hardware is required.
+
+Full builds also need Docker Buildx with a docker-container builder, zstd,
+cpio and squashfs-tools. Give each build a new directory.
+
+```sh
+make test
+make kernel WORK=/var/tmp/kc3000-kernel
+make talos WORK=/var/tmp/kc3000-talos
+(cd /var/tmp/kc3000-talos/assets && sha256sum -c SHA256SUMS)
+```
+
+Use the kernel and initramfs from **one Talos build**. Each kernel build
+can generate a new module signing key. The build compares the NVMe module in
+the initramfs with the kernel output. External modules may require rebuilding.
+Test on disposable hardware with a known-good recovery path before deployment.
+
+See [builds and releases](docs/builds.md) and [local Secure Boot signing](docs/secure-boot.md).
+
+Licensed under [GPL-2.0-only](LICENSE). Upstream components retain their own licenses.

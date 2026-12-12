@@ -1,0 +1,9 @@
+talos: v1.14.7
+talos_commit: 55021d7c274f6bc207bf18efa2a684a31a35cd9f
+talos_sha256: 00364c68ce47ba210e734b883aa6afd423eb842f4603b7afce6c00fd2fce63f6
+pkgs: v1.14.0-66-ga1a4897
+pkgs_commit: a1a4897db70d69ca5b2d8466668b5d3f7d405840
+pkgs_sha256: c03357cfa8c4a6b6910859f42026932ef99b73a77194cf8be3b918d5b592546b
+linux: 6.18.65
+imager: ghcr.io/siderolabs/imager:v1.14.7@sha256:e95c8bdb8e581fd56fb78284dc44f0bf477329980626ac444d12eb43bedc7bc7
+installer_base: ghcr.io/siderolabs/installer-base@sha256:7638f77573d8aff95d99190c5850e54f0c01de75d37e755e65ba73920130aec2
