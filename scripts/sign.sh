@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Run on a trusted Linux amd64 Docker host with a local daemon.
 set -euo pipefail
-version=$(dirname "$0")/version
+here=$(cd "$(dirname "$0")" && pwd)
+version=$here/version
 assets=$(realpath -e "${1:?Supply the assets directory from build.sh}")
 keys=$(realpath -e "${2:?Supply the directory created by keys.sh}")
 out=${3:?Supply a new output directory}
 extensions=${4:-}
+profile=${5:-default}
+case $profile in
+    default|k2) ;;
+    k2-fan) cmp "$here/../profiles/k2-$("$version" talos).lock" "${extensions:?K2 extensions required}" ;;
+    *) exit 1 ;;
+esac
 umask 077
 command -v sbverify >/dev/null
 (cd "$assets" && sha256sum vmlinuz initramfs.xz | cmp - SHA256SUMS)
@@ -32,6 +39,9 @@ if [[ -n $extensions ]]; then
         extra+=(--system-extension-image "$ref")
     done < "$extensions"
 fi
+if [[ $profile == k2-fan ]]; then
+    extra+=(--extra-kernel-arg gmktec_m5.enabled=1)
+fi
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
     "${mounts[@]}" --mount "type=bind,src=$out,dst=/out" \
     "$("$version" imager)" \
@@ -45,6 +55,8 @@ for f in vmlinuz.efi systemd-boot.efi; do
     tar -xOf "$archive" "$layer" | tar -xzOf - "usr/install/amd64/$f" > "$f"
     sbverify --cert "$keys/uki-signing-cert.pem" "$f"
 done
+objcopy -O binary --only-section=.cmdline vmlinuz.efi cmdline.bin
+python3 "$here/verify-cmdline.py" "$profile" cmdline.bin
 objcopy -O binary --only-section=.linux vmlinuz.efi kernel.bin
 cmp "$assets/vmlinuz" kernel.bin
 objcopy -O binary --only-section=.pcrpkey vmlinuz.efi pcr-public.pem

@@ -15,9 +15,10 @@ if [[ $(cat "$dir/visibility") != "$visibility" ]]; then
     exit 1
 fi
 tag="sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-case $(cat "$dir/profile") in
+profile=$(cat "$dir/profile")
+case $profile in
     default) ;;
-    k2) [[ $visibility == public ]]; tag="k2-$tag" ;;
+    k2|k2-fan) [[ $visibility == public ]]; tag="$profile-$tag" ;;
     *) exit 1 ;;
 esac
 registry=$(mktemp -d "${RUNNER_TEMP:?}/registry.XXXXXXXX")

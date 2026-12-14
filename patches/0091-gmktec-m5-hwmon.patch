@@ -1,0 +1,217 @@
+--- a/drivers/hwmon/Makefile
++++ b/drivers/hwmon/Makefile
+@@ -85,6 +85,7 @@
+ obj-$(CONFIG_SENSORS_G760A)	+= g760a.o
+ obj-$(CONFIG_SENSORS_G762)	+= g762.o
+ obj-$(CONFIG_SENSORS_GIGABYTE_WATERFORCE) += gigabyte_waterforce.o
++obj-$(CONFIG_X86_64)		+= gmktec_m5.o
+ obj-$(CONFIG_SENSORS_GL518SM)	+= gl518sm.o
+ obj-$(CONFIG_SENSORS_GL520SM)	+= gl520sm.o
+ obj-$(CONFIG_SENSORS_GSC)	+= gsc-hwmon.o
+--- /dev/null
++++ b/drivers/hwmon/gmktec_m5.c
+@@ -0,0 +1,204 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * GMKtec M5 PLUS 1.03, IT5570E. Monitor one unidentified fan.
++ * Register map from huynhduc9905/gmktec-m5-fan-control, 405a992b4958.
++ * The EC firmware owns the fan. Never write data through the SMFI window.
++ */
++#include <linux/dmi.h>
++#include <linux/hwmon.h>
++#include <linux/io.h>
++#include <linux/ioport.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++
++#define M5_INDEX 0x4e
++#define M5_DATA  0x4f
++
++static bool enabled;
++module_param(enabled, bool, 0);
++MODULE_PARM_DESC(enabled, "Opt in to GMKtec M5 PLUS fan monitoring");
++
++struct m5_sample {
++	u16 rpm;
++	u8 duty;
++	u8 level;
++};
++
++static DEFINE_MUTEX(m5_lock);
++static struct m5_sample cached;
++static unsigned long last_read;
++static bool valid;
++
++static u8 m5_reg(u8 reg)
++{
++	outb(reg, M5_INDEX);
++	return inb(M5_DATA);
++}
++
++static void m5_select(u8 index, u8 value)
++{
++	outb(0x2e, M5_INDEX);
++	outb(index, M5_DATA);
++	outb(0x2f, M5_INDEX);
++	outb(value, M5_DATA);
++}
++
++static u8 m5_read_ec(u16 addr)
++{
++	m5_select(0x11, addr >> 8);
++	m5_select(0x10, addr & 0xff);
++	outb(0x2e, M5_INDEX);
++	outb(0x12, M5_DATA);
++	return m5_reg(0x2f);
++}
++
++static int m5_sample_ec(struct m5_sample *sample)
++{
++	int ret = -ENODEV;
++	u8 high, low;
++
++	if (!request_region(M5_INDEX, 2, "gmktec_m5"))
++		return -EBUSY;
++
++	/* Enter Super I/O configuration mode and verify the chip first. */
++	outb(0x87, M5_INDEX);
++	outb(0x01, M5_INDEX);
++	outb(0x55, M5_INDEX);
++	outb(0xaa, M5_INDEX);
++	if (m5_reg(0x20) != 0x55 || m5_reg(0x21) != 0x70)
++		goto out;
++
++	ret = -EIO;
++	sample->level = m5_read_ec(0x077d);
++	if (sample->level < 1 || sample->level > 6)
++		goto out;
++
++	sample->duty = m5_read_ec(0x1805);
++	high = m5_read_ec(0x0298);
++	low = m5_read_ec(0x0299);
++	/* Discard torn samples if firmware updated the counter mid-read. */
++	if (high != m5_read_ec(0x0298) || sample->level != m5_read_ec(0x077d)) {
++		ret = -EAGAIN;
++		goto out;
++	}
++	sample->rpm = (high << 8) | low;
++	if (sample->rpm != 0xffff)
++		ret = 0;
++out:
++	outb(0x02, M5_INDEX);
++	outb(0x02, M5_DATA);
++	release_region(M5_INDEX, 2);
++	return ret;
++}
++
++static int m5_get(struct m5_sample *sample)
++{
++	int ret;
++
++	guard(mutex)(&m5_lock);
++	if (!valid || time_after_eq(jiffies, last_read + HZ)) {
++		valid = false;
++		ret = m5_sample_ec(&cached);
++		if (ret)
++			return ret;
++		last_read = jiffies;
++		valid = true;
++	}
++	*sample = cached;
++	return 0;
++}
++
++static umode_t m5_visible(const void *data, enum hwmon_sensor_types type,
++			  u32 attr, int channel)
++{
++	return 0444;
++}
++
++static int m5_read(struct device *dev, enum hwmon_sensor_types type,
++		   u32 attr, int channel, long *val)
++{
++	struct m5_sample s;
++	int ret = m5_get(&s);
++
++	if (ret)
++		return ret;
++	if (type == hwmon_fan && attr == hwmon_fan_input)
++		*val = s.rpm;
++	else if (type == hwmon_pwm && attr == hwmon_pwm_input)
++		*val = s.duty;
++	else
++		return -EOPNOTSUPP;
++	return 0;
++}
++
++static ssize_t curve_level_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct m5_sample s;
++	int ret = m5_get(&s);
++
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "%u\n", s.level);
++}
++static DEVICE_ATTR_RO(curve_level);
++
++static struct attribute *m5_attrs[] = {
++	&dev_attr_curve_level.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(m5);
++
++static const struct hwmon_ops m5_ops = {
++	.is_visible = m5_visible,
++	.read = m5_read,
++};
++
++static const struct hwmon_channel_info * const m5_info[] = {
++	HWMON_CHANNEL_INFO(fan, HWMON_F_INPUT),
++	HWMON_CHANNEL_INFO(pwm, HWMON_PWM_INPUT),
++	NULL
++};
++
++static const struct hwmon_chip_info m5_chip = {
++	.ops = &m5_ops,
++	.info = m5_info,
++};
++
++static int __init m5_init(void)
++{
++	struct platform_device *pdev;
++	struct m5_sample s;
++	struct device *hwmon;
++	int ret;
++
++	if (!enabled || !dmi_match(DMI_SYS_VENDOR, "GMKtec") ||
++	    !dmi_match(DMI_PRODUCT_NAME, "M5 PLUS") ||
++	    !dmi_match(DMI_BIOS_VERSION, "M5 PLUS 1.03"))
++		return 0;
++
++	ret = m5_get(&s);
++	if (ret) {
++		pr_warn("gmktec_m5: EC unavailable (%d)\n", ret);
++		return ret;
++	}
++
++	pdev = platform_device_register_simple("gmktec_m5", -1, NULL, 0);
++	if (IS_ERR(pdev))
++		return PTR_ERR(pdev);
++	hwmon = devm_hwmon_device_register_with_info(&pdev->dev, "gmktec_m5",
++						    NULL, &m5_chip, m5_groups);
++	if (IS_ERR(hwmon)) {
++		platform_device_unregister(pdev);
++		return PTR_ERR(hwmon);
++	}
++	dev_info(&pdev->dev, "fan telemetry enabled: %u RPM, PWM %u, level %u\n",
++		 s.rpm, s.duty, s.level);
++	return 0;
++}
++late_initcall(m5_init);
++
++MODULE_DESCRIPTION("GMKtec M5 PLUS read-only fan monitoring");
++MODULE_LICENSE("GPL");

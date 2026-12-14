@@ -41,6 +41,7 @@ def check_kernel(kernel):
     start = (1 + kernel[0x1f1]) * 512 + offset
     # The final four bytes are the uncompressed size, outside the zstd frame.
     payload = subprocess.check_output(["zstd", "-dc"], input=kernel[start:start + length - 4])
+    require(b"gmktec_m5.enabled\0" in payload, "Missing built-in M5 fan monitor")
     require(ssl.PEM_cert_to_DER_cert(CERT.read_text()) in payload, "Missing module signer")
 
 

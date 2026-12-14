@@ -25,7 +25,7 @@ printf '%s\n' "$UKI_SIGNING_KEY" > "$tmp/uki-signing-key.pem"
 printf '%s\n' "$UKI_SIGNING_CERT" > "$tmp/uki-signing-cert.pem"
 printf '%s\n' "$PCR_SIGNING_KEY" > "$tmp/pcr-signing-key.pem"
 profile=${3:-default}
-if [[ $profile == k2 && ${INSTALLER_VISIBILITY:-private} == public ]]; then
+if [[ ( $profile == k2 || $profile == k2-fan ) && ${INSTALLER_VISIBILITY:-private} == public ]]; then
     cp "$here/../profiles/k2-$("$here/version" talos).lock" "$tmp/extensions.lock"
     test -s "$tmp/extensions.lock"
 elif [[ $profile != default ]]; then
@@ -37,12 +37,12 @@ else
     : > "$tmp/extensions.lock"
 fi
 unset UKI_SIGNING_KEY UKI_SIGNING_CERT PCR_SIGNING_KEY SYSTEM_EXTENSIONS
-if [[ $profile == k2 ]]; then
+if [[ $profile == k2 || $profile == k2-fan ]]; then
     /usr/bin/python3 "$here/verify-k2.py" --profile
 fi
 openssl x509 -in "$tmp/uki-signing-cert.pem" -outform DER -out "$tmp/uki-signing-cert.cer"
-"$here/sign.sh" "$assets" "$tmp" "$out" "$tmp/extensions.lock"
-if [[ $profile == k2 ]]; then
+"$here/sign.sh" "$assets" "$tmp" "$out" "$tmp/extensions.lock" "$profile"
+if [[ $profile == k2 || $profile == k2-fan ]]; then
     objcopy -O binary --only-section=.initrd "$out/vmlinuz.efi" "$tmp/initrd"
     /usr/bin/python3 "$here/verify-k2.py" "$assets" "$tmp/initrd"
 fi

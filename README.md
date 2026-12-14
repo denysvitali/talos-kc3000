@@ -24,6 +24,7 @@ extensions at the original digest. Your firmware must trust its signing certific
 
 Public CI now also builds a [K2 variant](docs/k2.md) with eight official
 extensions under a separate `k2-sha-…` tag. Use its own verified digest.
+A separate [M5 PLUS fan monitoring trial](docs/m5-fan.md) uses `k2-fan-sha-…`.
 
 [Follow the Talos installation and upgrade guide](docs/using-the-installer.md)
 for a verified image digest, compatibility checks, rollback and how to

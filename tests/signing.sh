@@ -126,6 +126,9 @@ grep -Fq "ghcr.io/example/test/installer-secureboot@$DIGEST" "$GITHUB_STEP_SUMMA
 PROFILE=k2 fixture
 PREFIX=k2- publish
 grep -Fq "Tag **k2-sha-$GITHUB_SHA-1-2**" "$GITHUB_STEP_SUMMARY"
+PROFILE=k2-fan fixture
+PREFIX=k2-fan- publish
+grep -Fq "Tag **k2-fan-sha-$GITHUB_SHA-1-2**" "$GITHUB_STEP_SUMMARY"
 if grep -q 'test-only' "$tmp/log" "$GITHUB_STEP_SUMMARY"; then exit 1; fi
 if compgen -G "$tmp/registry.*" || compgen -G "$tmp/metadata.*"; then exit 1; fi
 echo 'Public and private package checks passed'

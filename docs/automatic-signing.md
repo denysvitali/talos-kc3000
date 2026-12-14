@@ -17,7 +17,7 @@ The signing keys and certificate belong under Environment secrets.
 | `SECUREBOOT_ENABLED` | `SECUREBOOT_VISIBILITY` | Result on a successful push to main |
 | --- | --- | --- |
 | Unset or `false` | Any | Sign with disposable keys, verify and discard |
-| `true` | `public` | Publish generic and K2 installers to `ghcr.io/<owner>/<repo>/installer-secureboot` |
+| `true` | `public` | Publish generic, K2 and K2 fan monitoring installers to `ghcr.io/<owner>/<repo>/installer-secureboot` |
 | `true` | `private` | Publish to the existing `ghcr.io/<owner>/<repo>/installer-private` package |
 | `true` | Unset | Sign and verify with the configured keys, then discard if no extension setting exists |
 
@@ -33,7 +33,7 @@ installer archive.
 
 The generic public tag uses the unchanged boot pair. A second
 [public K2 tag](k2.md) uses only the reviewed official extension pins in
-this repository. Both ignore the private `SYSTEM_EXTENSIONS` secret.
+this repository. The experimental [fan variant](m5-fan.md) uses the same public pins. All three ignore the private `SYSTEM_EXTENSIONS` secret.
 Use the private option for any other extension selection. The separate unsigned release uses the `installer` package.
 
 ## One-time owner setup

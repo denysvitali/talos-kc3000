@@ -141,7 +141,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-signed.sh "$RUNNER_TEMP/signed"
-      - name: Sign and verify the public K2 profile
+      - name: Sign and verify the public K2 profiles
         if: steps.config.outputs.mode == 'public' || steps.config.outputs.mode == 'test'
         shell: bash
         env:
@@ -158,14 +158,18 @@ jobs:
             UKI_SIGNING_CERT=$(cat "$tmp/keys/uki-signing-cert.pem")
             PCR_SIGNING_KEY=$(cat "$tmp/keys/pcr-signing-key.pem")
           fi
-          INSTALLER_VISIBILITY=public scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$RUNNER_TEMP/k2" k2
+          for profile in k2 k2-fan; do
+            INSTALLER_VISIBILITY=public scripts/ci-sign.sh "$RUNNER_TEMP/boot" "$RUNNER_TEMP/$profile" "$profile"
+          done
           echo "Verified K2 boot pair, AMD microcode, eight extensions and module signatures." >> "$GITHUB_STEP_SUMMARY"
       - name: Publish verified K2 installer to GHCR
         if: steps.config.outputs.mode == 'public'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/publish-signed.sh "$RUNNER_TEMP/k2"
+        run: |
+          scripts/publish-signed.sh "$RUNNER_TEMP/k2"
+          scripts/publish-signed.sh "$RUNNER_TEMP/k2-fan"
       - name: Discard private outputs
         if: always()
         shell: bash
-        run: rm -rf -- "${RUNNER_TEMP:?}/signed" "$RUNNER_TEMP/k2"
+        run: rm -rf -- "${RUNNER_TEMP:?}/signed" "$RUNNER_TEMP/k2" "$RUNNER_TEMP/k2-fan"

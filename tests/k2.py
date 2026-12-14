@@ -30,3 +30,24 @@ with tempfile.TemporaryDirectory() as tmp:
             continue
         raise AssertionError("Invalid module accepted")
 print("K2 signature checks passed")
+
+check = runpy.run_path("scripts/verify-cmdline.py")["check"]
+plain = b"talos.platform=metal module.sig_enforce=1"
+monitor = plain + b" gmktec_m5.enabled=1"
+padding = b"\0" * 4096
+check("k2", plain)
+check("k2-fan", monitor + padding + monitor + b" other=1")
+for profile, data in [
+    ("default", monitor),
+    ("k2", monitor),
+    ("k2-fan", b""),
+    ("k2-fan", plain),
+    ("k2-fan", monitor + padding + plain),
+    ("k2-fan", monitor + b" module.sig_enforce=0"),
+]:
+    try:
+        check(profile, data)
+    except ValueError:
+        continue
+    raise AssertionError(f"Unexpected command line accepted for {profile}")
+print("UKI profile checks passed")
